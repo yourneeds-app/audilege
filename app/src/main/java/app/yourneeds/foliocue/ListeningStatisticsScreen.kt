@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, catalog: OrbitCatalog? = null, close: () -> Unit) {
     val store = remember { ListeningStats(context) }
-    val covers = remember { CoverStore() }
+    val covers = remember { CoverStore(java.io.File(context.cacheDir, "covers")) }
     val profileId = profile?.id ?: "local"
     val identity = catalog?.statisticsIdentity
     var kindName by rememberSaveable(profileId) { mutableStateOf(ActivityKind.ALL.name) }

@@ -41,7 +41,7 @@ class PlaybackArtworkTest {
                         val reply = when (request.substringAfter(' ').substringBefore(' ')) {
                             "/api/v1/books/41" -> """{"id":41,"files":[{"id":8,"format":"epub"}],"covers":{"audio":{"source":"custom"}}}"""
                             "/api/v1/books/41/cover?medium=audio&strict=true" -> "server audio cover"
-                            "/api/v1/books/41/thumbnail" -> "library thumbnail"
+                            "/api/v1/books/41/thumbnail?size=360" -> "library thumbnail"
                             else -> error("Unexpected test URL")
                         }.toByteArray()
                         socket.getOutputStream().apply {
@@ -64,7 +64,7 @@ class PlaybackArtworkTest {
             worker.join(1000)
             assertEquals(listOf("GET /api/v1/books/41 HTTP/1.1",
                 "GET /api/v1/books/41/cover?medium=audio&strict=true HTTP/1.1",
-                "GET /api/v1/books/41/thumbnail HTTP/1.1"), calls.toList())
+                "GET /api/v1/books/41/thumbnail?size=360 HTTP/1.1"), calls.toList())
         }
     }
 

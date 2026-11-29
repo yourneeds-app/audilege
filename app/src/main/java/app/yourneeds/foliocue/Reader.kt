@@ -347,7 +347,7 @@ internal class ReaderPage(
         }
     }
 
-    fun capturePosition(anchor: String?, excerpt: ((String) -> Unit)? = null, result: (String?, Double) -> Unit) {
+    fun capturePosition(anchor: String?, excerpt: ((String) -> Unit)? = null, countEnd: Boolean = false, result: (String?, Double) -> Unit) {
         if (!initialized) { result(null, 0.0); return }
         val marker = anchor?.let(JSONObject::quote) ?: "null"
         evaluateJavascript("""
@@ -387,7 +387,8 @@ internal class ReaderPage(
                 }
                 const limit = Math.max(1, document.documentElement.scrollHeight);
                 const pages = $paged && window.audilegePages.state();
-                return {cfi: steps.join(''), fraction: pages ? pages[0] / pages[1] : (scrollY + 25) / limit, snippet};
+                const atEnd = $countEnd && (pages ? pages[0] + 1 >= pages[1] : scrollY + innerHeight >= limit - 2);
+                return {cfi: steps.join(''), fraction: atEnd ? 1 : pages ? pages[0] / pages[1] : (scrollY + 25) / limit, snippet};
             })()
         """.trimIndent()) { raw ->
             val parsed = runCatching { JSONObject(raw) }.getOrNull()

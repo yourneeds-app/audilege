@@ -12,12 +12,13 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import java.io.File
 import kotlinx.coroutines.*
 
 class PlaybackService : Service() {
     private lateinit var session: MediaSession
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val covers = CoverStore()
+    private val covers by lazy { CoverStore(File(cacheDir, "covers")) }
     private var artwork: Bitmap? = null
     private var artKey: String? = null
     private var artJob: Job? = null

@@ -362,7 +362,7 @@ internal class OrbitCatalog(
     )
 
     fun cover(id: Long): InputStream = withSession { token ->
-        openStream(URI("$api/books/$id/thumbnail"), token)
+        openStream(URI("$api/books/$id/thumbnail?size=360"), token)
     }
 
     fun audiobookCover(id: Long): InputStream = withSession { token ->

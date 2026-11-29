@@ -76,6 +76,10 @@ private fun sameNarration(server: JSONObject, candidate: JSONObject): Boolean =
         comparable(server, "mediaOverlaySectionIndex") == comparable(candidate, "mediaOverlaySectionIndex")
 
 internal fun serverHasCandidate(server: JSONObject, candidate: JSONObject): Boolean {
+    val serverPercent = server.optDouble("percentage")
+    val candidatePercent = candidate.optDouble("percentage")
+    if (serverPercent.isFinite() && candidatePercent.isFinite() &&
+        (serverPercent >= 100) != (candidatePercent >= 100)) return false
     val cfi = candidate.valueOf("cfi")
     if (candidate.optString("source") != "narration") {
         if (cfi == null || cfi != server.valueOf("cfi")) return false

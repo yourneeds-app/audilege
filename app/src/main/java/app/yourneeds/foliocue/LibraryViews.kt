@@ -45,7 +45,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-internal class CoverStore {
+internal fun versionedCoverKey(key: String, revision: String): String =
+    if (revision.isBlank()) key else "versioned:$key:$revision"
+
+internal class CoverStore(private val disk: File) {
     private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
@@ -58,14 +61,35 @@ internal class CoverStore {
         locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
             cache.get(key) ?: slots.withPermit {
                 withContext(Dispatchers.IO) {
-                    sources.firstNotNullOfOrNull { source ->
-                        runCatching { source()?.use(::decodeCover) }.getOrNull()
+                    val file = if (key.startsWith("versioned:")) File(disk, keyOf(key) + ".cover") else null
+                    val saved = file?.let { runCatching { it.inputStream().use { stream -> decodeCover(readCover(stream) ?: return@use null) } }.getOrNull() }
+                    if (file != null && saved != null) {
+                        if (System.currentTimeMillis() - file.lastModified() >= 86_400_000) file.setLastModified(System.currentTimeMillis())
+                        cache.put(key, saved)
+                        return@withContext saved
+                    }
+                    sources.withIndex().firstNotNullOfOrNull { (index, source) ->
+                        runCatching {
+                            val bytes = source()?.use(::readCover) ?: return@runCatching null
+                            decodeCover(bytes)?.also {
+                                if (index == 0 && file != null && bytes.size <= 2 * 1024 * 1024) saveCover(file, bytes)
+                            }
+                        }.getOrNull()
                     }?.also { cache.put(key, it) }
                 }
             }
         }
 
-    private fun decodeCover(stream: InputStream): Bitmap? {
+    private fun saveCover(file: File, bytes: ByteArray) = runCatching {
+        disk.mkdirs()
+        val temporary = File.createTempFile("cover-", ".tmp", disk)
+        try {
+            temporary.writeBytes(bytes)
+            if (temporary.renameTo(file)) trimDisk(disk)
+        } finally { temporary.delete() }
+    }
+
+    private fun readCover(stream: InputStream): ByteArray? {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(32 * 1024)
         while (true) {
@@ -74,7 +98,10 @@ internal class CoverStore {
             if (out.size() + count > 12 * 1024 * 1024) return null
             out.write(buffer, 0, count)
         }
-        val bytes = out.toByteArray()
+        return out.toByteArray()
+    }
+
+    private fun decodeCover(bytes: ByteArray): Bitmap? {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (options.outWidth < 1 || options.outHeight < 1) return null
@@ -84,6 +111,22 @@ internal class CoverStore {
         }
         options.inJustDecodeBounds = false
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+
+    private companion object {
+        private var writes = 0
+
+        @Synchronized fun trimDisk(disk: File) {
+            if (writes++ % 8 != 0) return
+            val covers = disk.listFiles { file -> file.extension == "cover" }.orEmpty()
+            var size = covers.sumOf(File::length)
+            if (size <= 64L * 1024 * 1024) return
+            for (file in covers.sortedBy(File::lastModified)) {
+                val length = file.length()
+                if (file.delete()) size -= length
+                if (size <= 48L * 1024 * 1024) break
+            }
+        }
     }
 }
 

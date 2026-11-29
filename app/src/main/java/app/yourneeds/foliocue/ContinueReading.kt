@@ -152,7 +152,7 @@ internal fun continueReadingBooks(
                 else -> Mode.Read
             }
             val title = entry?.title?.takeIf(String::isNotBlank) ?: publication?.title.orEmpty()
-            val artworkKey = "${edition.file.absolutePath}#${mode.name}:${entry?.coverRevision.orEmpty()}"
+            val artworkKey = versionedCoverKey("${edition.file.absolutePath}#${mode.name}", entry?.coverRevision.orEmpty())
             val item = ShelfItem(artworkKey, title,
                 publication?.author ?: entry?.author.orEmpty(), {
                     val audio = if (mode == Mode.Listen) {

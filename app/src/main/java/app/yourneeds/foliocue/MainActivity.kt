@@ -91,7 +91,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
     var statistics by rememberSaveable { mutableStateOf(false) }
     var details by remember { mutableStateOf<BookDetail?>(null) }
     var storageRevision by remember { mutableIntStateOf(0) }
-    val covers = remember { CoverStore() }
+    val covers = remember { CoverStore(File(context.cacheDir, "covers")) }
     var profiles by remember { mutableStateOf(store.list()) }
     var selected by remember { mutableStateOf(profiles.firstOrNull { it.id == display.getString("profile", null) }) }
     var tab by rememberSaveable { mutableStateOf(ShelfTab.Home) }
@@ -126,8 +126,8 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         val enabled = display.getBoolean(PodcastDownloadJob.ENABLED, false)
         PodcastDownloadJob.schedule(context, enabled, checkNow = enabled && selected?.accountLogin == true)
     }
-    LaunchedEffect(folder, opened, storageRevision, podcastDownloadsRevision) {
-        if (opened == null) library = withContext(Dispatchers.IO) {
+    LaunchedEffect(folder, storageRevision, podcastDownloadsRevision) {
+        library = withContext(Dispatchers.IO) {
             folder.listFiles().orEmpty().filter { it.extension == "epub" }
                 .mapNotNull { file -> runCatching { OpenBook(file, Publication(file)) }.getOrNull() }
                 .sortedBy { it.publication.title.lowercase() }
@@ -183,7 +183,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             if (matched) storageRevision++
         }
     }
-    fun coverKey(entry: CatalogEntry) = "${selected?.id}:${entry.url}:${entry.coverRevision}"
+    fun coverKey(entry: CatalogEntry) = versionedCoverKey("${selected?.id}:${entry.url}", entry.coverRevision)
     fun cover(entry: CatalogEntry): InputStream? = when (catalog) {
         is OrbitCatalog -> entry.url.path.substringAfterLast('/').toLongOrNull()?.let(catalog::cover)
         is Catalog -> entry.coverUrl?.let(catalog::cover)
@@ -304,6 +304,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             }
             details = localDetail(book)
             opened = book
+            storageRevision++
         }
     }
     fun startImport() = importBook.launch(arrayOf("application/epub+zip","application/octet-stream"))
@@ -439,7 +440,9 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                     val key = keyOf(File(folder,keyOf("${entry.url}#$edition") + ".epub").absolutePath)
                     val localPercent = readerPrefs.getFloat("$key.shelfPercent", 0f).toDouble()
                     if (readerPrefs.contains("$key.sync.pending") || entry.readingPercent == null ||
-                        (entry.category == "podcast" && localPercent >= 100.0)) localPercent else entry.readingPercent
+                        (localPercent >= 100.0 && readerPrefs.getLong("$key.shelfProgressAt", 0L) > (entry.updated ?: 0L))) {
+                        localPercent
+                    } else entry.readingPercent
                 } ?: entry.readingPercent ?: 0.0,
                 narratorAction = entry.narrator.takeIf(String::isNotBlank)?.let { name -> { browseFacet(narrator = name) } },
                 resume = { showDetails(entry, entry.resumeMode ?: when (entry.category) {

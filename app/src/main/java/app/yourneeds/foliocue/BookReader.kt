@@ -30,6 +30,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.repeatOnLifecycle
 import org.json.JSONObject
 import kotlinx.coroutines.withContext
 
@@ -172,13 +173,17 @@ internal fun BookReader(
     fun stage(candidate: JSONObject?) {
         if (candidate == null) return
         val percent = candidate.optDouble("percentage", Double.NaN)
-        val editor = prefs.edit().putString("$bookKey.passage", candidate.toString())
-        if (percent.isFinite()) editor.putFloat("$bookKey.shelfPercent", percent.toFloat())
-        val place = candidate.place(book, Mode.Read)
-        if (place?.cfi != null && candidate.optString("source") == "text") {
-            editor.putString("$bookKey.cfi.${place.chapter}", place.cfi)
+        val saved = candidate.toString()
+        if (prefs.getString("$bookKey.passage", null) != saved) {
+            val editor = prefs.edit().putString("$bookKey.passage", saved)
+            if (percent.isFinite()) editor.putFloat("$bookKey.shelfPercent", percent.toFloat())
+                .putLong("$bookKey.shelfProgressAt", System.currentTimeMillis())
+            val place = candidate.place(book, Mode.Read)
+            if (place?.cfi != null && candidate.optString("source") == "text") {
+                editor.putString("$bookKey.cfi.${place.chapter}", place.cfi)
+            }
+            editor.apply()
         }
-        editor.apply()
         if (sync == null || sync.pending?.toString() == candidate.toString()) return
         sync.remember(candidate)
         syncState = sync.state
@@ -186,8 +191,8 @@ internal fun BookReader(
 
     fun stagePlayback() {
         if (playback.failed || playback.loading) return
-        val active = playback.activeBook?.takeIf { it.file == file } ?: return
-        stage(active.publication.progressPayload(playback.chapter, null, playback.anchor, playback.fraction, true, active.mode))
+        if (!playback.hasPlaybackProgress) return
+        if (playback.activeBook?.file == file) stage(playback.progressCandidate())
     }
 
     fun startAudio() {
@@ -301,14 +306,14 @@ internal fun BookReader(
         val activeChapter = location.index
         val page = view
         if (mode == Mode.Read && (movement > 0 || location.textNavigation) && page != null) {
-            page.capturePosition(null) { cfi, fraction ->
+            page.capturePosition(null, countEnd = movement > 0 && activeChapter == book.spine.lastIndex) { cfi, fraction ->
                 stage(book.progressPayload(activeChapter, cfi ?: location.cfi, null, fraction, false))
-                ownerScope.launch { syncPending() }
+                if (sync?.pending != null) ownerScope.launch { syncPending() }
                 done()
             }
         } else {
             if (mode != Mode.Read) stagePlayback()
-            ownerScope.launch { syncPending() }
+            if (sync?.pending != null) ownerScope.launch { syncPending() }
             done()
         }
     }
@@ -369,11 +374,13 @@ internal fun BookReader(
         else bars.hide(WindowInsetsCompat.Type.systemBars())
     }
 
-    LaunchedEffect(sync) {
+    LaunchedEffect(sync, activity) {
         if (sync == null) return@LaunchedEffect
-        while (true) {
-            delay(10_000)
-            syncPending()
+        activity.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                delay(30_000)
+                if (sync.pending != null) syncPending()
+            }
         }
     }
 
@@ -520,7 +527,7 @@ internal fun BookReader(
         delay(650)
         val current = view ?: return@LaunchedEffect
         current.whenReady {
-            current.capturePosition(null) { cfi, fraction ->
+            current.capturePosition(null, countEnd = movement > 0 && chapterIndex == book.spine.lastIndex) { cfi, fraction ->
                 if (view === current && location.index == chapterIndex && mode == Mode.Read)
                     stage(book.progressPayload(chapterIndex, cfi, null, fraction, false))
             }
@@ -530,7 +537,7 @@ internal fun BookReader(
     LaunchedEffect(attached, playing, mode, sync) {
         if (!attached || mode == Mode.Read || !playing) return@LaunchedEffect
         while (true) {
-            delay(3500)
+            delay(10_000)
             stagePlayback()
         }
     }

@@ -9,6 +9,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.*
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 /** The reader, mini-player and Android media session share one media clock and one set of commands. */
 internal object AudilegePlayback {
@@ -77,6 +78,12 @@ internal object AudilegePlayback {
     private val prefs get() = context?.getSharedPreferences("reader", Context.MODE_PRIVATE)
     private var lastPersist = 0L
     private var lastCheckpointMs = -1
+    private var lastCheckpointFinished = false
+    private var finishedTitle = false
+    private var lastProgressSync = 0L
+    private var playbackOrigin: TrackProgress? = null
+    var hasPlaybackProgress = false
+        private set
     private var rewindOnPlay = false
     private var replayUntilMs = 0
     private val listeningMeter = ListeningMeter()
@@ -262,6 +269,9 @@ internal object AudilegePlayback {
         val remoteGeneration = outputId?.let { AirPlaySender.generation }
         if (remoteGeneration != null) AirPlaySender.metadata(opened.publication.title, opened.publication.author)
         lastCheckpointMs = -1
+        lastCheckpointFinished = false
+        finishedTitle = false
+        hasPlaybackProgress = false
         val key = keyOf(opened.file.absolutePath)
         val publication = opened.publication
         val scan = listenMode
@@ -322,9 +332,11 @@ internal object AudilegePlayback {
                     }
                 }
                 progress = engine.progress()
+                playbackOrigin = progress
                 attach(opened, engine)
                 var lastUI = 0L
                 while (isActive) {
+                    if (!playing) snapshotFlow { playing }.first { it }
                     val now = SystemClock.elapsedRealtime()
                     if (sleepUntil != 0L && now >= sleepUntil) {
                         sleep(0)
@@ -333,21 +345,29 @@ internal object AudilegePlayback {
                     if (playing && !loading && !failed && !engine.finished) {
                         if (engine.tick(highlightDelay)) attach(opened, engine)
                         if (engine.finished) {
+                            hasPlaybackProgress = true
+                            if (chapter == opened.publication.spine.lastIndex) finishedTitle = true
                             checkpoint()
                             if (sleepEndChapter) {
                                 sleep(0)
                                 pause()
                             } else stepChapter(1, completed = true)
                         }
-                        if (now - lastPersist >= 5000) checkpoint()
+                        if (now - lastPersist >= 10_000) checkpoint()
                     }
                     if (now - lastUI >= 250) {
                         progress = engine.progress()
+                        if (playing && !loading && !failed && progress != playbackOrigin) hasPlaybackProgress = true
                         sampleListeningStats(now)
                         lastUI = now
                         service?.refresh()
                     }
-                    delay(if (playing && !loading && opened.mode == Mode.Follow) 16L else if (playing && !loading) 24L else 200L)
+                    delay(when {
+                        loading || failed -> 200L
+                        !readerVisible -> 100L
+                        listenMode -> 50L
+                        else -> 32L
+                    })
                 }
             } catch (cancel: CancellationException) { throw cancel }
               catch (_: Exception) { if (isActive) chapterFailure() }
@@ -453,7 +473,10 @@ internal object AudilegePlayback {
     }
 
     fun pause(releaseFocus: Boolean = true) {
-        val wasPlaying = playing
+        if (playing && !loading && !failed &&
+            runCatching { narration?.progress()?.let { it != playbackOrigin } }.getOrNull() == true) {
+            hasPlaybackProgress = true
+        }
         sampleListeningStats(SystemClock.elapsedRealtime())
         listeningMeter.reset()
         if (playing) rewindOnPlay = releaseFocus && !loading && !failed && narration?.finished == false
@@ -461,7 +484,7 @@ internal object AudilegePlayback {
         runCatching { narration?.setPlaying(false, speed) }
         runCatching { narration?.progress() }.getOrNull()?.let { progress = it }
         if (releaseFocus) abandonFocus()
-        checkpoint(syncNow = true, wasPlaying = wasPlaying)
+        checkpoint(syncNow = true)
         requestStatisticsSync(force = true)
         service?.refresh(force = true)
     }
@@ -580,6 +603,10 @@ internal object AudilegePlayback {
         val online = finished?.online
         val ctx = context
         val storage = prefs
+        if (narration?.finished == true) {
+            finishedTitle = true
+            lastCheckpointMs = -1
+        }
         pause()
         if (finished?.mode != Mode.Listen || online == null || !online.catalog.supportsSharedQueue || ctx == null || storage == null) return
         queueAdvance?.cancel()
@@ -614,45 +641,54 @@ internal object AudilegePlayback {
         sleepUntil = if (minutes > 0) SystemClock.elapsedRealtime() + minutes * 60_000L else 0L
     }
 
-    private fun checkpoint(syncNow: Boolean = false, wasPlaying: Boolean = playing) {
+    fun progressCandidate(): org.json.JSONObject? {
+        val book = activeBook ?: return null
+        val engine = narration ?: return null
+        val candidate = book.publication.progressPayload(chapter, null, engine.anchor, engine.fraction, true, book.mode)
+        return if (finishedTitle) candidate?.put("percentage", 100.0) else candidate
+    }
+
+    private fun checkpoint(syncNow: Boolean = false) {
         flushListeningStats()
         if (failed || loading) return
         val book = activeBook ?: return
         val engine = narration ?: return
         val key = keyOf(book.file.absolutePath)
         val p = runCatching { engine.progress() }.getOrNull() ?: return
-        // Stopping an already paused session must preserve any reading done since the pause.
-        if (!wasPlaying && lastCheckpointMs == p.elapsedMs) return
-        lastCheckpointMs = p.elapsedMs
         lastPersist = SystemClock.elapsedRealtime()
-        val chapterFraction = engine.fractionAt(p)
-        val candidate = book.publication.progressPayload(chapter, null, engine.anchor, chapterFraction, true, book.mode)
-        prefs?.edit()?.also {
-            if (candidate != null) it.putString("$key.passage", candidate.toString())
-            sync?.remote?.let { remote -> it.putString("$key.audioServer", remote.toString()) }
-        }
-            ?.putInt("$key.chapter",chapter)?.putInt("$key.cue.$chapter", engine.index)
-            ?.putInt("$key.elapsed.$chapter",p.elapsedMs)
-            ?.putInt("$key.replayUntil.$chapter", replayUntilMs.takeIf { it > p.elapsedMs } ?: 0)
-            ?.putFloat("$key.shelfPercent", ((chapter + chapterFraction) * 100 / book.publication.spine.size).toFloat().coerceIn(0f,100f))
-            ?.apply()
-        if (syncNow || !readerVisible) {
-            val bridge = sync ?: return
-            candidate?.let {
-                bridge.remember(it)
-                if (flushing.add(bridge)) scope.launch {
-                    try {
-                        do {
-                            val submitted = bridge.pending ?: break
-                            val result = bridge.flush()
-                        } while (result == SyncState.Pending && bridge.pending !== submitted)
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: Exception) {
-                        // The pending position is durable and retried by the next checkpoint or reconnect.
-                    } finally { flushing.remove(bridge) }
-                }
+        if (playing && p != playbackOrigin) hasPlaybackProgress = true
+        if (hasPlaybackProgress && (lastCheckpointMs != p.elapsedMs || lastCheckpointFinished != engine.finished)) {
+            lastCheckpointMs = p.elapsedMs
+            lastCheckpointFinished = engine.finished
+            val chapterFraction = engine.fractionAt(p)
+            val candidate = progressCandidate()
+            prefs?.edit()?.also {
+                if (candidate != null) it.putString("$key.passage", candidate.toString())
+                sync?.remote?.let { remote -> it.putString("$key.audioServer", remote.toString()) }
             }
+                ?.putInt("$key.chapter",chapter)?.putInt("$key.cue.$chapter", engine.index)
+                ?.putInt("$key.elapsed.$chapter",p.elapsedMs)
+                ?.putInt("$key.replayUntil.$chapter", replayUntilMs.takeIf { it > p.elapsedMs } ?: 0)
+                ?.putFloat("$key.shelfPercent", if (finishedTitle) 100f else
+                    ((chapter + chapterFraction) * 100 / book.publication.spine.size).toFloat().coerceIn(0f,100f))
+                ?.putLong("$key.shelfProgressAt", System.currentTimeMillis())
+                ?.apply()
+            candidate?.let { sync?.remember(it) }
+        }
+        val bridge = sync ?: return
+        if (bridge.pending != null && (syncNow || (!readerVisible && lastPersist - lastProgressSync >= 60_000)) &&
+            flushing.add(bridge)) scope.launch {
+            lastProgressSync = SystemClock.elapsedRealtime()
+            try {
+                do {
+                    val submitted = bridge.pending ?: break
+                    val result = bridge.flush()
+                } while (result == SyncState.Pending && bridge.pending !== submitted)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // The pending position is durable and retried by the next checkpoint or reconnect.
+            } finally { flushing.remove(bridge) }
         }
     }
 

@@ -9,6 +9,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadingSyncTest {
+    @Test fun sameAudioMarkerStillNeedsToUploadNewCompletion() {
+        val local = JSONObject().put("source", "narration").put("mediaOverlayFragment", "last#word")
+            .put("mediaOverlaySectionIndex", 3).put("percentage", 100)
+        val remote = JSONObject(local.toString()).put("percentage", 99)
+        assertFalse(serverHasCandidate(remote, local))
+        remote.put("percentage", 100)
+        assertTrue(serverHasCandidate(remote, local))
+    }
+
     private fun preferences(): SharedPreferences {
         val values = mutableMapOf<String, Any>()
         fun editor(): SharedPreferences.Editor {

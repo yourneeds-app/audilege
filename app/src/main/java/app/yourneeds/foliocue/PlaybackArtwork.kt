@@ -4,7 +4,8 @@ import java.io.File
 import java.io.InputStream
 
 internal fun listeningCoverKey(file: File, book: Publication, online: OnlineBook?): String =
-    "listen:${file.absolutePath}:${online?.detail?.id}:${online?.detail?.fileId}:${book.audioStream != null}:${online?.detail?.hasAudiobookCover}:${online?.detail?.coverRevision}"
+    versionedCoverKey("listen:${file.absolutePath}:${online?.detail?.id}:${online?.detail?.fileId}:${book.audioStream != null}:${online?.detail?.hasAudiobookCover}",
+        online?.detail?.coverRevision.orEmpty())
 
 internal fun listeningCoverSources(book: Publication, online: OnlineBook?): List<() -> InputStream?> = buildList {
     val serverCover: (() -> InputStream)? = online?.takeUnless { it.detail.hasAudiobookCover == false }?.let {
