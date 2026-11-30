@@ -23,6 +23,15 @@ import kotlinx.coroutines.withContext
 
 class UpdateFileProvider : FileProvider()
 
+internal fun <T : Any> acceptsUpdateSigner(installed: Set<T>, candidate: Set<T>, candidateHistory: List<T>): Boolean {
+    if (installed.isEmpty() || candidate.isEmpty()) return false
+    if (installed == candidate) return true
+    // Android exposes proof-of-rotation history in order from oldest certificate to current signer.
+    val old = installed.singleOrNull() ?: return false
+    val next = candidate.singleOrNull() ?: return false
+    return candidateHistory.lastOrNull() == next && old in candidateHistory
+}
+
 internal object UpdateInstaller {
     private const val APK_TYPE = "application/vnd.android.package-archive"
     private const val MAX_ASSET_BYTES = 2L * 1024 * 1024 * 1024
@@ -167,10 +176,14 @@ internal object UpdateInstaller {
         val flags = PackageManager.GET_SIGNING_CERTIFICATES
         val candidate = manager.getPackageArchiveInfo(apk.absolutePath, flags) ?: return false
         val installed = manager.getPackageInfo(context.packageName, flags)
-        val signers = installed.signingInfo?.apkContentsSigners?.toSet().orEmpty()
+        val candidateInfo = candidate.signingInfo ?: return false
         return candidate.packageName == context.packageName && candidate.versionName == version &&
-            candidate.longVersionCode > installed.longVersionCode && signers.isNotEmpty() &&
-            candidate.signingInfo?.apkContentsSigners?.toSet() == signers
+            candidate.longVersionCode > installed.longVersionCode &&
+            acceptsUpdateSigner(
+                installed.signingInfo?.apkContentsSigners?.toSet().orEmpty(),
+                candidateInfo.apkContentsSigners?.toSet().orEmpty(),
+                candidateInfo.signingCertificateHistory?.toList().orEmpty()
+            )
     }
 
     fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()

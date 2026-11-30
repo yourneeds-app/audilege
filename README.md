@@ -43,9 +43,11 @@ Calendar recaps use actual recorded time, not book length or seek position. Sess
 
 ## Updates
 
-Starting with Audilege 0.4.2, choose **Settings → App updates → Download and install update**. Audilege downloads and checks the APK, then opens the Android installation confirmation. Android may ask for permission the first time you install an update through Audilege.
+When updating **from 0.4.50 or earlier to 0.4.51**, open the official release on the phone, download `Audilege-0.4.51-release.apk`, open it and choose **Update** in the Android installer. Leave Audilege installed so your profiles, settings and offline library carry over. This one-time step is needed because 0.4.50's built-in updater expects the original signing certificate. Android 9 and later can verify the transition to Audilege's dedicated release key. [Download 0.4.51](https://github.com/yourneeds-app/audilege/releases/tag/v0.4.51)
 
-If you are using Audilege 0.4.1 or earlier, download the latest APK from GitHub Releases and install it over your existing copy. The APK uses the same package ID and signing certificate.
+For subsequent updates, choose **Settings → App updates → Download and install update**. Audilege checks the downloaded APK and opens the Android installation confirmation. Android may ask for permission the first time you install an update through Audilege.
+
+If Google Play Protect blocks the APK, dismiss the warning and keep your current installation. Google assesses each APK independently of Android's signing-key checks. [Google Play Protect guidance](https://developers.google.com/android/play-protect/warning-dev-guidance)
 
 ## BookOrbit and EPUB support
 

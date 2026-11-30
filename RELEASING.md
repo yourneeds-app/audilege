@@ -1,15 +1,28 @@
 # Audilege builds and updates
 
-The Android package ID is `app.yourneeds.foliocue`. Keep it and the signing certificate from version 0.1.1 when replacing an installed copy. Increment `versionCode` in `app/build.gradle` for every installable release.
+The Android package ID is `app.yourneeds.foliocue`. Keep this ID and increment `versionCode` in `app/build.gradle` for every release. Version 0.4.50 (build 58) was the last release signed with the original certificate. Version 0.4.51 (build 59) introduces the dedicated Audilege release key.
 
-Run `gradle testDebugUnitTest assembleDebug lintDebug` with JDK 17 or 21, Android SDK 35 and Gradle 8.14. A private CI build can verify source and tests. Release APKs are signed on the existing build machine with the local key. Keep the private key outside the repository.
+## Build and sign
 
-Verify the candidate using `apksigner verify --print-certs` and compare its certificate digest with the preceding published APK. Use `aapt dump badging` to verify the package ID and increasing version code. Attach the signed APK and its SHA-256 digest to a GitHub release. A developer push and an APK release are separate steps.
+1. Use JDK 17 or 21, Android SDK 35 and Gradle 8.14. Run `gradle testDebugUnitTest assembleDebug lintDebug assembleRelease` from the Android project directory.
+2. On the Windows signing machine, run the following command with the path to the installed Android Build Tools. The signing utility uses the private signing material in `%LOCALAPPDATA%\YourNeeds\AudilegeSigning` and the established signing lineage. Keep that material outside source control, build artifacts and release uploads.
 
-Version 0.4.0 reads the latest published GitHub release from Settings → App updates. A public release and APK can be checked and downloaded without a GitHub account. The automatic check can be disabled. A successful automatic check is cached for six hours; a manual check always refreshes the result. For a private channel, existing users can configure optional read-only GitHub access or visit Releases in their signed-in browser.
+   ```powershell
+   .\tools\sign-release.ps1 -UnsignedApk .\app\build\outputs\apk\release\app-release-unsigned.apk -OutputApk .\Audilege-0.4.51-release.apk -BuildTools "$env:ANDROID_HOME\build-tools\35.0.0"
+   ```
 
-Name the APK `Audilege-<version>-debug.apk` for compatibility with the 0.3.x updater and tag the release `v<version>`. Open the asset on Android to confirm installation. Devices running 0.3.2 can reach the release in their browser using **Check for updates** or upgrade directly from the signed APK.
+3. Use `aapt dump badging` to check the package ID, version name and increasing build number. Run `apksigner verify --verbose --print-certs` on the signed APK and compare its signer to the enrolled Audilege release certificate. The rotation starts at API 28, the minimum Android version Audilege supports. Android verifies that the preceding signer authorized the new key to update the existing installation and retain its data. [Android signing tool](https://developer.android.com/tools/apksigner)
 
-From 0.4.1 onward, distribute the corresponding source ZIP alongside the APK. Include the exact Audilege commit, native sender, PTP sources, Mbed TLS and its framework submodule, licenses and native build instructions. The Android project packages the sender libraries in `app/src/main/jniLibs`. To rebuild them with NDK 28.2.13676358 and CMake 3.22.1, run `python app/src/main/cpp/build_android.py --sdk <android-sdk> --build-dir <build-directory> --mbedtls <path-to-bundled-mbedtls>` from the source tree before building the APK.
+## Test an update
 
-From 0.4.2, Audilege downloads public APK assets inside the app. It checks the GitHub asset size and SHA-256 when available, and verifies the application ID, increasing build number and matching signing certificate before opening the Android installer. Keep the first upgrade from 0.4.1 available through the same public asset link so older clients can install it through their browser.
+Install the published preceding APK on a test device, add identifiable profile or library data, and record its state. Install the exact signed candidate over that copy. Confirm the new version is running, the original app data is accessible and the Android installer accepted the update. For the 0.4.50 migration, test the official GitHub APK installation path and check both the new signer and the original certificate in the installed signing history. Keep the candidate private until the in-place update passes.
+
+The updater through 0.4.50 checks the current certificate for exact equality. Its users open the 0.4.51 APK from the official GitHub release once and select **Update** in Android. The platform's own signature and lineage checks still apply. From 0.4.51 the in-app updater accepts the installed signer or an authorized forward rotation. It also checks the application ID, increasing build number, and the size and SHA-256 advertised by GitHub when available.
+
+## Publish
+
+Tag the tested source commit as `v<version>`. Attach `Audilege-<version>-release.apk`, the corresponding source ZIP and their SHA-256 checksums to the GitHub release. Compare the published downloads with the tested files. A public release can be checked and downloaded without a GitHub account. Automatic checks cache a successful result for six hours. **Check for updates** always refreshes it. Older clients also offer a link to Releases in the browser.
+
+Include the exact Audilege commit, native sender, PTP sources, Mbed TLS and its framework submodule, licenses and native build instructions in the source ZIP. The Android project packages sender libraries in `app/src/main/jniLibs`. To rebuild them with NDK 28.2.13676358 and CMake 3.22.1, run `python app/src/main/cpp/build_android.py --sdk <android-sdk> --build-dir <build-directory> --mbedtls <path-to-bundled-mbedtls>` from the source tree.
+
+If Google Play Protect blocks the signed release, use the warning text, package ID, APK digest and public APK URL to request a review. Record the Play Protect result separately from the successful Android update test. [Google Play Protect developer guidance](https://developers.google.com/android/play-protect/warning-dev-guidance)

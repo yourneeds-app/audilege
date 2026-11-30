@@ -6,6 +6,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AppUpdatesTest {
+    @Test fun updateAcceptsOnlyTheInstalledSignerOrItsVerifiedSuccessor() {
+        assertTrue(acceptsUpdateSigner(setOf("old"), setOf("old"), emptyList()))
+        assertTrue(acceptsUpdateSigner(setOf("old"), setOf("current"), listOf("old", "bridge", "current")))
+        assertFalse(acceptsUpdateSigner(setOf("current"), setOf("old"), listOf("old")))
+        assertFalse(acceptsUpdateSigner(setOf("current"), setOf("unrelated"), listOf("old", "unrelated")))
+        assertFalse(acceptsUpdateSigner(setOf("old"), setOf("unrelated"), listOf("old", "current")))
+        assertFalse(acceptsUpdateSigner(emptySet(), emptySet(), emptyList<String>()))
+    }
+
+    @Test fun multiSignerUpdatesRequireTheExactSet() {
+        assertTrue(acceptsUpdateSigner(setOf("first", "second"), setOf("second", "first"), emptyList()))
+        assertFalse(acceptsUpdateSigner(setOf("first", "second"), setOf("second"), listOf("first", "second")))
+        assertFalse(acceptsUpdateSigner(setOf("first"), setOf("first", "second"), emptyList()))
+    }
+
     private fun release(tag: String, vararg assets: String): JSONObject = JSONObject()
         .put("tag_name", tag)
         .put("assets", JSONArray(assets.map { JSONObject().put("name", it) }))
