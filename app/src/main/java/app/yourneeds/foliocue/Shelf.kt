@@ -51,11 +51,22 @@ internal data class ShelfItem(val key: String, val title: String, val author: St
     val bookId: Long? = null, val companionId: Long? = null, val authorAction: (() -> Unit)? = null,
     val seriesAction: (() -> Unit)? = null, val narrator: String = "", val percent: Double = 0.0,
     val played: Boolean = false, val narratorAction: (() -> Unit)? = null, val resume: (() -> Unit)? = null,
-    val coverKey: String = key)
+    val coverKey: String = key, val shelfMode: Mode? = null)
 
 internal data class QueueTitle(val id: Long, val title: String)
 
 internal enum class ShelfStatus { All, Started, Finished }
+
+internal fun readAlongShelfMode(category: String, filter: String): Mode? =
+    if (category != "audilege") null else when (filter) {
+        "ebook" -> Mode.Read
+        "audio" -> Mode.Listen
+        "audilege" -> Mode.Follow
+        else -> null
+    }
+
+internal fun ShelfItem.matchesCategory(filter: String): Boolean =
+    filter.isEmpty() || category == filter || readAlongShelfMode(category, filter) != null
 
 internal fun groupedShelf(items: List<ShelfItem>, status: ShelfStatus): List<ShelfItem> {
     val ebooks = items.filter { it.category == "ebook" }.mapNotNull { it.bookId }.toSet()
@@ -201,7 +212,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
     LaunchedEffect(tab, query, sort, category, showKey, facetAuthor, facetSeries, facetNarrator, status) { grid.scrollToItem(0) }
     val visible = remember(items, query, sort, category, tab, showKey, home, facetAuthor, facetSeries, facetNarrator, status) {
         val term = query.trim()
-        val filtered = items.filter { (!canFilter || category.isEmpty() || it.category == category) &&
+        val filtered = items.filter { (!canFilter || it.matchesCategory(category)) &&
             (!podcastView || showKey.isEmpty() || it.showKey == showKey) &&
             (!home || it.category != "podcast") &&
             (facetAuthor.isEmpty() || it.author.equals(facetAuthor, true)) &&
@@ -280,7 +291,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                     val categories = listOf("" to R.string.shelf_all_media, "audilege" to R.string.app,
                         "ebook" to R.string.shelf_ebooks, "audio" to R.string.shelf_audio_category,
                         "podcast" to R.string.shelf_podcasts, "series" to R.string.home_series).filter { (value, _) ->
-                        value.isEmpty() || value == category || (value == "series" && series.isNotEmpty()) || items.any { it.category == value }
+                        value.isEmpty() || value == category || (value == "series" && series.isNotEmpty()) || items.any { it.matchesCategory(value) }
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val minWidth = 98.dp * LocalDensity.current.fontScale

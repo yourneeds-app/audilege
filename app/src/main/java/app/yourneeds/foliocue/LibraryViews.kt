@@ -144,10 +144,10 @@ internal fun savedMode(prefs: SharedPreferences, file: File, publication: Public
 
 @Composable
 internal fun LibraryTile(item: ShelfItem, covers: CoverStore, list: Boolean, enabled: Boolean, open: () -> Unit) {
-    val square = item.category == "podcast" || item.category == "audio"
+    val square = item.category == "audio" || item.category == "podcast" || item.shelfMode == Mode.Listen
     val artwork: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
-            BookCover(item.title, covers, item.coverKey, item.cover, Modifier.matchParentSize(), crop = item.category == "podcast")
+            BookCover(item.title, covers, item.coverKey, item.cover, Modifier.matchParentSize(), crop = item.category == "podcast" || item.shelfMode == Mode.Listen)
             if (item.played || item.percent >= 100.0) {
                 Surface(modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(24.dp),
                     shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
@@ -215,12 +215,22 @@ internal fun DetailScreen(
     val podcast = book.entry.category == "podcast"
     val audioOnly = book.entry.category == "audio" || podcast || publication?.audioOnly == true
     val series = book.entry.series.ifBlank { online?.detail?.series.orEmpty() }
-    var choice by remember(book, started) { mutableStateOf(if (audioOnly) Mode.Listen else savedMode(prefs, book.localFile, publication)) }
+    var choice by remember(book, started) { mutableStateOf(when {
+        audioOnly -> Mode.Listen
+        hasAudio && book.shelfMode != null -> book.shelfMode
+        else -> savedMode(prefs, book.localFile, publication)
+    }) }
     var confirm by remember(book) { mutableStateOf(false) }
-    val coverKey = book.coverKey
+    val showAudioArt = hasAudio && !audioOnly && choice == Mode.Listen && book.entry.category == "audilege"
+    val coverKey = if (showAudioArt) book.coverKey + ":audio" else book.coverKey
     val coverSources = buildList<() -> InputStream?> {
-        book.coverLoader?.let(::add)
-        if (book.entry.podcastCover == null) publication?.cover?.let { path -> add { publication.open(path) } }
+        if (showAudioArt) {
+            if (online != null && !book.preferLocal) add { online.catalog.audiobookCover(online.detail.id, thumbnail = true) }
+            publication?.audiobookCover?.let { path -> add { publication.open(path) } }
+        } else {
+            book.coverLoader?.let(::add)
+            if (book.entry.podcastCover == null) publication?.cover?.let { path -> add { publication.open(path) } }
+        }
     }
     CoverTheme(covers, coverKey, coverSources) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
@@ -234,7 +244,8 @@ internal fun DetailScreen(
                 BoxWithConstraints {
                     val coverWidth = if (maxWidth >= 600.dp) 190.dp else (maxWidth * .42f).coerceAtMost(160.dp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        BookCover(title, covers, coverKey, coverSources, Modifier.width(coverWidth).aspectRatio(if (audioOnly) 1f else .70f), crop = audioOnly)
+                        val square = audioOnly || showAudioArt
+                        BookCover(title, covers, coverKey, coverSources, Modifier.width(coverWidth).aspectRatio(if (square) 1f else .70f), crop = square)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold)

@@ -380,8 +380,9 @@ internal class OrbitCatalog(
         return withSession { token -> openStream(URI("$api/podcasts/${cover.subscriptionId}/cover?size=360&rev=$encoded"), token) }
     }
 
-    fun audiobookCover(id: Long): InputStream = withSession { token ->
-        openStream(URI("$api/books/$id/cover?medium=audio&strict=true"), token)
+    fun audiobookCover(id: Long, thumbnail: Boolean = false): InputStream = withSession { token ->
+        val path = if (thumbnail) "thumbnail?size=360&" else "cover?"
+        openStream(URI("$api/books/$id/${path}medium=audio&strict=true"), token)
     }
 
     fun progress(fileId: Long): JSONObject = withSession { token ->

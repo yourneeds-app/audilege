@@ -73,6 +73,7 @@ internal data class BookDetail(
     val entry: CatalogEntry, val onlineBook: OnlineBook?, val localFile: File, val publication: Publication?,
     val companion: CatalogEntry? = null,
     val preferLocal: Boolean = false, val coverKey: String = localFile.absolutePath, val coverLoader: (() -> InputStream?)? = null,
+    val shelfMode: Mode? = null,
 )
 private data class CatalogScreen(val title: String, val url: URI, val page: CatalogPage)
 
@@ -198,7 +199,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             }
         }
     }
-    fun showDetails(entry: CatalogEntry, resumeIn: Mode? = null) {
+    fun showDetails(entry: CatalogEntry, resumeIn: Mode? = null, shelfMode: Mode? = null) {
         perform(R.string.stream_error) {
             val detail = withContext(Dispatchers.IO) {
                 val orbit = catalog as? OrbitCatalog
@@ -222,7 +223,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 }
                 BookDetail(source,online,file,online?.let { it.catalog.publication(it.detail,source.title) }
                     ?: file.takeIf(File::isFile)?.let { Publication(it, source.title) }, companion = companion,
-                    coverKey = coverKey(source), coverLoader = { cover(source) })
+                    coverKey = coverKey(source), coverLoader = { cover(source) }, shelfMode = shelfMode)
             }
             details = detail
             if (resumeIn != null && detail.publication != null) opened = withContext(Dispatchers.IO) {
@@ -434,21 +435,39 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         }
 
         val current = history.lastOrNull().takeIf { tab == ShelfTab.Home || tab == ShelfTab.Library || tab == ShelfTab.Discover }
+        val selectedCategory = when (tab) {
+            ShelfTab.Library -> libraryCategory
+            ShelfTab.Discover -> category
+            else -> ""
+        }
         val local = library.map { item ->
             val entry = OfflineBooks.localEntry(readerPrefs, item.file, item.publication)
+            val shelfMode = readAlongShelfMode(entry.category, selectedCategory)
             val caption = if (tab == ShelfTab.Downloads) stringResource(R.string.shelf_offline_size,
                 Formatter.formatFileSize(context,item.file.length())) else ""
             ShelfItem(item.file.absolutePath,item.publication.title,item.publication.author,
-                { if (entry.podcastCover != null && orbit != null) orbit.podcastCover(entry.podcastCover)
-                    else item.publication.cover?.let(item.publication::open) }, { details = localDetail(item); problem = null },caption,
+                { when {
+                    shelfMode == Mode.Listen -> item.publication.audiobookCover?.let(item.publication::open)
+                    entry.podcastCover != null && orbit != null -> orbit.podcastCover(entry.podcastCover)
+                    else -> item.publication.cover?.let(item.publication::open)
+                } }, { details = localDetail(item).copy(shelfMode = shelfMode); problem = null },caption,
                 entry.category, entry.added ?: item.file.lastModified(), entry.showKey, entry.showTitle,
                 played = entry.played || OfflineBooks.online(readerPrefs,item.file,orbit)?.detail?.id?.let { catalogById[it]?.played } == true,
                 percent = readerPrefs.getFloat("${keyOf(item.file.absolutePath)}.shelfPercent", 0f).toDouble(),
-                coverKey = if (entry.podcastCover != null && orbit != null) orbit.coverKey(entry) else localCoverKey(item.file))
+                coverKey = when {
+                    shelfMode == Mode.Listen -> localCoverKey(item.file) + ":audio"
+                    entry.podcastCover != null && orbit != null -> orbit.coverKey(entry)
+                    else -> localCoverKey(item.file)
+                }, shelfMode = shelfMode)
         }
         val remote = current?.page?.entries.orEmpty().map { entry ->
-            ShelfItem("${selected?.id}:${entry.url}",entry.title,entry.author,{ cover(entry) },{
-                if (entry.book) showDetails(entry)
+            val shelfMode = readAlongShelfMode(entry.category, selectedCategory)
+            val bookId = if (entry.book) entry.url.path.substringAfterLast('/').toLongOrNull() else null
+            ShelfItem("${selected?.id}:${entry.url}",entry.title,entry.author,{
+                if (shelfMode == Mode.Listen && orbit != null && bookId != null) orbit.audiobookCover(bookId, thumbnail = true)
+                else cover(entry)
+            },{
+                if (entry.book) showDetails(entry, shelfMode = shelfMode)
                 else perform(R.string.catalog_error) {
                     val page = withContext(Dispatchers.IO) { requireNotNull(catalog).page(entry.url) }
                     query = ""
@@ -458,10 +477,11 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 }
             }, category = entry.category, added = entry.added, showKey = entry.showKey.ifBlank { entry.showTitle.ifBlank { entry.author } },
                 showTitle = entry.showTitle.ifBlank { entry.author }, series = entry.series, volume = entry.volume,
-                bookId = if (entry.book) entry.url.path.substringAfterLast('/').toLongOrNull() else null, companionId = entry.companionId,
+                bookId = bookId, companionId = entry.companionId,
                 authorAction = entry.author.takeIf { entry.book && entry.category != "podcast" && it.isNotBlank() }?.let { name -> { browseFacet(author = name) } },
                 seriesAction = entry.series.takeIf(String::isNotBlank)?.let { name -> { browseFacet(series = name) } },
-                narrator = entry.narrator, played = entry.played, coverKey = coverKey(entry),
+                narrator = entry.narrator, played = entry.played,
+                coverKey = if (shelfMode == Mode.Listen) coverKey(entry) + ":audio" else coverKey(entry), shelfMode = shelfMode,
                 percent = entry.editionFileId?.let { edition ->
                     val key = keyOf(File(folder,keyOf("${entry.url}#$edition") + ".epub").absolutePath)
                     val localPercent = readerPrefs.getFloat("$key.shelfPercent", 0f).toDouble()
@@ -635,11 +655,6 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                         }
                                     }, problem = problem)
                                 else {
-                                    val selectedCategory = when (tab) {
-                                        ShelfTab.Library -> libraryCategory
-                                        ShelfTab.Discover -> category
-                                        else -> ""
-                                    }
                                     ShelfContent(tab,items,recent,covers,busy, catalogLoading && tab != ShelfTab.Downloads,
                                         if (selectedCategory == "podcast") podcastOrder else shelfSort, {
                                             if (selectedCategory == "podcast") {

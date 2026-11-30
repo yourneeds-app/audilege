@@ -9,6 +9,22 @@ class ShelfCompletionTest {
     private val ebook = ShelfItem("ebook", "Title", "Author", { null }, {}, category = "ebook", bookId = 7)
     private val audio = ebook.copy(key = "audio", category = "audio", bookId = 9, companionId = 7)
 
+    @Test fun finishedReadAlongAppearsOnceUnderAllAndInEachPlayableCategory() {
+        val aligned = ebook.copy(key = "aligned", category = "audilege", bookId = 11)
+        val podcast = audio.copy(key = "podcast", category = "podcast", bookId = 13, companionId = null)
+        val shelf = listOf(ebook, audio, aligned, podcast)
+        fun keys(filter: String) = groupedShelf(shelf.filter { it.matchesCategory(filter) }, ShelfStatus.All).map { it.key }
+        assertEquals(listOf("ebook", "aligned", "podcast"), keys(""))
+        assertEquals(listOf("ebook", "aligned"), keys("ebook"))
+        assertEquals(listOf("audio", "aligned"), keys("audio"))
+        assertEquals(listOf("aligned"), keys("audilege"))
+        assertEquals(listOf("podcast"), keys("podcast"))
+        assertEquals(Mode.Read, readAlongShelfMode(aligned.category, "ebook"))
+        assertEquals(Mode.Listen, readAlongShelfMode(aligned.category, "audio"))
+        assertEquals(Mode.Follow, readAlongShelfMode(aligned.category, "audilege"))
+        assertEquals(null, readAlongShelfMode(aligned.category, ""))
+    }
+
     @Test fun pairedTitleShowsImportedFinishAndKeepsEditionStatesIndependent() {
         val finishedAudio = audio.copy(played = true)
         val pair = listOf(ebook, finishedAudio)
