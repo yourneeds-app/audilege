@@ -15,6 +15,8 @@ The Android package ID is `app.yourneeds.foliocue`. Keep this ID and increment `
 
 ## Test an update
 
+The original signer needs the installed-data and signature-permission capabilities in the lineage. Android 9 checks ownership of the app's AndroidX receiver permission during replacement. Include an Android 9 installation in migration tests.
+
 Install the published preceding APK on a test device, add identifiable profile or library data, and record its state. Install the exact signed candidate over that copy. Confirm the new version is running, the original app data is accessible and the Android installer accepted the update. For the 0.4.50 migration, test the official GitHub APK installation path and check both the new signer and the original certificate in the installed signing history. Keep the candidate private until the in-place update passes.
 
 The updater through 0.4.50 checks the current certificate for exact equality. Its users open the 0.4.51 APK from the official GitHub release once and select **Update** in Android. The platform's own signature and lineage checks still apply. From 0.4.51 the in-app updater accepts the installed signer or an authorized forward rotation. It also checks the application ID, increasing build number, and the size and SHA-256 advertised by GitHub when available.

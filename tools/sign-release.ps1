@@ -20,10 +20,15 @@ try {
     $env:AUDILEGE_SIGN_PASSWORD = [Net.NetworkCredential]::new('', $protected).Password
     & $signer sign --min-sdk-version 28 --rotation-min-sdk-version 28 --v1-signing-enabled false --v2-signing-enabled false --v3-signing-enabled true --v4-signing-enabled false --lineage $lineage --ks $key --ks-key-alias audilege-release --ks-pass env:AUDILEGE_SIGN_PASSWORD --out $pending $UnsignedApk
     if ($LASTEXITCODE -ne 0) { throw 'APK signing failed' }
-    $report = & $signer lineage --in $pending --print-certs
+    $report = & $signer lineage --in $pending --print-certs -v
     if ($LASTEXITCODE -ne 0) { throw 'Invalid APK signing lineage' }
     $chain = @($report | ForEach-Object { if ($_ -match '^Signer #\d+ in lineage certificate SHA-256 digest: ([0-9a-f]{64})$') { $Matches[1] } })
     if (($chain -join ',') -ne ($expected -join ',')) { throw 'Unexpected APK signing lineage' }
+    $predecessor = (($report -join "`n") -split '(?m)^Signer #2 in lineage certificate DN:')[0]
+    # Android 9 verifies ownership of AndroidX's signature-protected receiver permission on upgrade.
+    foreach ($capability in @('installed data', 'permission')) {
+        if ($predecessor -notmatch "(?m)^Has $capability capability\s*:\s*true\s*$") { throw "Missing predecessor capability: $capability" }
+    }
     foreach ($api in @(28, 32, 33, 35)) {
         $report = & $signer verify --verbose --print-certs --min-sdk-version $api --max-sdk-version $api $pending
         if ($LASTEXITCODE -ne 0 -or $report -notcontains "Signer #1 certificate SHA-256 digest: $($expected[-1])") { throw "APK signature verification failed on API $api" }
