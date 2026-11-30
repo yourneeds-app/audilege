@@ -7,9 +7,41 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class PlaybackArtworkTest {
+    @Test fun podcastUsesOneAuthenticatedChannelCoverAcrossEpisodesAndPlayer() {
+        ServerSocket().apply { bind(InetSocketAddress("127.0.0.1", 0)) }.use { server ->
+            val calls = CopyOnWriteArrayList<String>()
+            val worker = thread(isDaemon = true) {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader()
+                    calls += reader.readLine()
+                    val headers = generateSequence { reader.readLine()?.takeIf(String::isNotEmpty) }.toList()
+                    calls += headers.first { it.startsWith("Authorization:", true) }
+                    socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nlogo".toByteArray())
+                }
+            }
+            val profile = Profile(label = "Fixture", server = "http://127.0.0.1:${server.localPort}/audilege/",
+                user = "reader", localHttp = true, accountLogin = true)
+            val catalog = OrbitCatalog(profile, """{"accessToken":"fixture","refreshToken":"fixture"}""")
+            val art = PodcastCover(27, "v2")
+            val one = CatalogEntry("Episode 1", URI("${profile.api}/books/1"), true, category = "podcast", podcastCover = art)
+            val two = one.copy(title = "Episode 2", url = URI("${profile.api}/books/2"))
+            val detail = OnlineBook(catalog, OrbitBook(2, 22, "", "", podcast = true, podcastCover = art))
+            val publication = publication("storyteller:audio-cover-image")
+            assertEquals(catalog.coverKey(one), catalog.coverKey(two))
+            assertEquals(catalog.coverKey(two), listeningCoverKey(java.io.File("episode"), publication, detail))
+            assertNotEquals(catalog.coverKey(one), catalog.coverKey(one.copy(podcastCover = art.copy(revision = "v3"))))
+            assertNotEquals(catalog.coverKey(one), OrbitCatalog(profile.copy(id = "other"), "").coverKey(one))
+            assertEquals("logo", listeningCoverSources(publication, detail).single()()!!.use { it.reader().readText() })
+            assertNull(catalog.podcastCover(art.copy(revision = null)))
+            worker.join(2000)
+            assertEquals(listOf("GET /audilege/api/v1/podcasts/27/cover?size=360&rev=v2 HTTP/1.1",
+                "Authorization: Bearer fixture"), calls.toList())
+        }
+    }
     @Test
     fun keepsEmbeddedAudiobookAndBookCoversSeparate() {
         val book = publication("storyteller:audio-cover-image other-property")

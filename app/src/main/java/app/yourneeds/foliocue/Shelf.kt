@@ -50,7 +50,8 @@ internal data class ShelfItem(val key: String, val title: String, val author: St
     val showKey: String = "", val showTitle: String = "", val series: String = "", val volume: String = "",
     val bookId: Long? = null, val companionId: Long? = null, val authorAction: (() -> Unit)? = null,
     val seriesAction: (() -> Unit)? = null, val narrator: String = "", val percent: Double = 0.0,
-    val played: Boolean = false, val narratorAction: (() -> Unit)? = null, val resume: (() -> Unit)? = null)
+    val played: Boolean = false, val narratorAction: (() -> Unit)? = null, val resume: (() -> Unit)? = null,
+    val coverKey: String = key)
 
 internal data class QueueTitle(val id: Long, val title: String)
 
@@ -76,7 +77,8 @@ internal fun groupedShelf(items: List<ShelfItem>, status: ShelfStatus): List<She
     }
 }
 
-internal data class RecentBook(val item: ShelfItem, val mode: Mode, val chapter: String, val fraction: Float?)
+internal data class RecentBook(val item: ShelfItem, val mode: Mode, val chapter: String, val fraction: Float?,
+                              val coverSources: List<() -> InputStream?> = listOf(item.cover))
 
 @Composable
 internal fun ShelfTabs(tab: ShelfTab, enabled: Boolean, onSelect: (ShelfTab) -> Unit) {
@@ -106,7 +108,7 @@ private fun ContinueReading(books: List<RecentBook>, covers: CoverStore, enabled
     val lead = books.first()
     val item = lead.item
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        CoverTheme(covers, item.key, item.cover) {
+        CoverTheme(covers, item.coverKey, lead.coverSources) {
             val accent = MaterialTheme.colorScheme.primary
             val base = lerp(accent, Color(0xff101d21), .63f)
             Surface(onClick = item.open, enabled = enabled, shape = AudilegeLayout.cardShape,
@@ -131,7 +133,7 @@ private fun ContinueReading(books: List<RecentBook>, covers: CoverStore, enabled
                                 Text(stringResource(modeAction(lead.mode,true)), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
                             }
                         }
-                        BookCover(item.title, covers, item.key, item.cover, Modifier.width(artWidth).aspectRatio(if (lead.mode == Mode.Listen || item.category == "podcast") 1f else .67f), crop = item.category == "podcast")
+                        BookCover(item.title, covers, item.coverKey, lead.coverSources, Modifier.width(artWidth).aspectRatio(if (lead.mode == Mode.Listen || item.category == "podcast") 1f else .67f), crop = item.category == "podcast")
                     }
                 }
             }
@@ -143,7 +145,7 @@ private fun ContinueReading(books: List<RecentBook>, covers: CoverStore, enabled
                     Surface(onClick = book.item.open, enabled = enabled, modifier = Modifier.weight(1f),
                         shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            BookCover(book.item.title, covers, book.item.key, book.item.cover, Modifier.width(32.dp).aspectRatio(if (book.mode == Mode.Listen || book.item.category == "podcast") 1f else .67f), crop = book.item.category == "podcast")
+                            BookCover(book.item.title, covers, book.item.coverKey, book.coverSources, Modifier.width(32.dp).aspectRatio(if (book.mode == Mode.Listen || book.item.category == "podcast") 1f else .67f), crop = book.item.category == "podcast")
                             Column {
                                 Text(book.item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                                 Text(listOfNotNull(stringResource(book.mode.label), book.percentLabel()).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
@@ -348,7 +350,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                                     shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                                     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        BookCover(episode.showTitle, covers, episode.key, episode.cover, Modifier.size(52.dp), crop = true)
+                                        BookCover(episode.showTitle, covers, episode.coverKey, episode.cover, Modifier.size(52.dp), crop = true)
                                         Column(Modifier.weight(1f)) {
                                             Text(episode.showTitle.ifBlank { episode.author }, style = MaterialTheme.typography.titleSmall)
                                             if (episode.author.isNotBlank() && episode.author != episode.showTitle)

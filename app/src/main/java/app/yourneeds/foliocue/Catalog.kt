@@ -58,6 +58,7 @@ internal data class CatalogEntry(
     val series: String = "", val volume: String = "", val companionId: Long? = null,
     val resumeMode: Mode? = null, val resumeChapter: Int? = null, val updated: Long? = null,
     val coverRevision: String = "",
+    val podcastCover: PodcastCover? = null,
 )
 internal data class CatalogPage(val entries: List<CatalogEntry>, val next: URI?)
 internal class CatalogAccessException(val messageId: Int) : IllegalStateException()

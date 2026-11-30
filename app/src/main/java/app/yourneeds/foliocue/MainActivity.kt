@@ -91,7 +91,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
     var statistics by rememberSaveable { mutableStateOf(false) }
     var details by remember { mutableStateOf<BookDetail?>(null) }
     var storageRevision by remember { mutableIntStateOf(0) }
-    val covers = remember { CoverStore(File(context.cacheDir, "covers")) }
+    val covers = remember { CoverStore.shared(context) }
     var profiles by remember { mutableStateOf(store.list()) }
     var selected by remember { mutableStateOf(profiles.firstOrNull { it.id == display.getString("profile", null) }) }
     var tab by rememberSaveable { mutableStateOf(ShelfTab.Home) }
@@ -176,9 +176,10 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             if (matched) storageRevision++
         }
     }
-    fun coverKey(entry: CatalogEntry) = versionedCoverKey("${selected?.id}:${entry.url}", entry.coverRevision)
+    fun coverKey(entry: CatalogEntry) = orbit?.coverKey(entry) ?: versionedCoverKey("${selected?.id}:${entry.url}", entry.coverRevision)
     fun cover(entry: CatalogEntry): InputStream? = when (catalog) {
-        is OrbitCatalog -> entry.url.path.substringAfterLast('/').toLongOrNull()?.let(catalog::cover)
+        is OrbitCatalog -> if (entry.podcastCover != null) catalog.podcastCover(entry.podcastCover)
+            else entry.url.path.substringAfterLast('/').toLongOrNull()?.let(catalog::cover)
         is Catalog -> entry.coverUrl?.let(catalog::cover)
         else -> null
     }
@@ -237,9 +238,12 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         val online = OfflineBooks.online(readerPrefs,book.file,catalog as? OrbitCatalog)
         val local = OfflineBooks.localEntry(readerPrefs,book.file,publication)
         val remote = online?.detail?.id?.let(catalogById::get)
-        val entry = remote?.let { local.copy(played = it.played, readingPercent = it.readingPercent, updated = it.updated) } ?: local
+        val entry = remote?.let { local.copy(played = it.played, readingPercent = it.readingPercent, updated = it.updated,
+            podcastCover = it.podcastCover) } ?: local
         return BookDetail(entry,online,book.file,publication,
-            preferLocal = true, coverLoader = { publication.cover?.let(publication::open) })
+            preferLocal = true, coverKey = if (entry.podcastCover != null && orbit != null) orbit.coverKey(entry) else localCoverKey(book.file),
+            coverLoader = { if (entry.podcastCover != null && orbit != null) orbit.podcastCover(entry.podcastCover)
+                else publication.cover?.let(publication::open) })
     }
     fun navigate(target: ShelfTab) {
         if (target == ShelfTab.Home && history.size > 1) history = history.take(1)
@@ -394,7 +398,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             return@MaterialTheme
         }
         if (statistics) {
-            ListeningStatisticsScreen(context, selected, catalog as? OrbitCatalog) { statistics = false }
+            ListeningStatisticsScreen(context, selected, orbit, catalogById) { statistics = false }
             return@MaterialTheme
         }
         if (settings) {
@@ -435,13 +439,15 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             val caption = if (tab == ShelfTab.Downloads) stringResource(R.string.shelf_offline_size,
                 Formatter.formatFileSize(context,item.file.length())) else ""
             ShelfItem(item.file.absolutePath,item.publication.title,item.publication.author,
-                { item.publication.cover?.let(item.publication::open) }, { details = localDetail(item); problem = null },caption,
+                { if (entry.podcastCover != null && orbit != null) orbit.podcastCover(entry.podcastCover)
+                    else item.publication.cover?.let(item.publication::open) }, { details = localDetail(item); problem = null },caption,
                 entry.category, entry.added ?: item.file.lastModified(), entry.showKey, entry.showTitle,
                 played = entry.played || OfflineBooks.online(readerPrefs,item.file,orbit)?.detail?.id?.let { catalogById[it]?.played } == true,
-                percent = readerPrefs.getFloat("${keyOf(item.file.absolutePath)}.shelfPercent", 0f).toDouble())
+                percent = readerPrefs.getFloat("${keyOf(item.file.absolutePath)}.shelfPercent", 0f).toDouble(),
+                coverKey = if (entry.podcastCover != null && orbit != null) orbit.coverKey(entry) else localCoverKey(item.file))
         }
         val remote = current?.page?.entries.orEmpty().map { entry ->
-            ShelfItem(coverKey(entry),entry.title,entry.author,{ cover(entry) },{
+            ShelfItem("${selected?.id}:${entry.url}",entry.title,entry.author,{ cover(entry) },{
                 if (entry.book) showDetails(entry)
                 else perform(R.string.catalog_error) {
                     val page = withContext(Dispatchers.IO) { requireNotNull(catalog).page(entry.url) }
@@ -455,7 +461,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 bookId = if (entry.book) entry.url.path.substringAfterLast('/').toLongOrNull() else null, companionId = entry.companionId,
                 authorAction = entry.author.takeIf { entry.book && entry.category != "podcast" && it.isNotBlank() }?.let { name -> { browseFacet(author = name) } },
                 seriesAction = entry.series.takeIf(String::isNotBlank)?.let { name -> { browseFacet(series = name) } },
-                narrator = entry.narrator, played = entry.played,
+                narrator = entry.narrator, played = entry.played, coverKey = coverKey(entry),
                 percent = entry.editionFileId?.let { edition ->
                     val key = keyOf(File(folder,keyOf("${entry.url}#$edition") + ".epub").absolutePath)
                     val localPercent = readerPrefs.getFloat("$key.shelfPercent", 0f).toDouble()

@@ -60,7 +60,7 @@ internal fun SeriesTile(series: ShelfSeries, covers: CoverStore, enabled: Boolea
                 val step = minOf(12.dp, maxWidth / 8)
                 val coverWidth = minOf(70.dp, maxWidth - step * 2)
                 coverBooks.withIndex().reversed().forEach { (index, book) ->
-                    BookCover("", covers, book.key, book.cover,
+                    BookCover("", covers, book.coverKey, book.cover,
                         Modifier.offset(x = step * index, y = (index * 5).dp).size(coverWidth, 92.dp))
                 }
             }

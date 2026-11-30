@@ -44,7 +44,7 @@ class OrbitCatalogTest {
                         {"items":[
                           {"id":41,"title":"Example EPUB","files":[{"id":8,"format":"epub"}]},
                           {"id":42,"title":"Audio only","files":[{"id":9,"format":"mp3"}]},
-                          {"id":43,"title":"Test episode","category":"podcast","podcast":{"show":"Test show","key":"test-feed","published":1777000000},
+                          {"id":43,"title":"Test episode","category":"podcast","cover":true,"coverRevision":"show-v2","podcast":{"show":"Test show","key":"test-feed","published":1777000000,"subscriptionId":7},
                            "files":[{"id":10,"role":"primary","format":"epub","mediaOverlay":{"available":true}}]}
                         ],"total":61,"page":0,"size":60}
                     """.trimIndent()
@@ -74,6 +74,7 @@ class OrbitCatalogTest {
             assertEquals("podcast", podcast.category)
             assertEquals("Test show", podcast.showTitle)
             assertEquals("test-feed", podcast.showKey)
+            assertEquals(PodcastCover(7, "show-v2"), podcast.podcastCover)
             assertEquals(1777000000000L, podcast.added)
             assertEquals(10L, podcast.editionFileId)
             assertEquals("page=1", page.next?.query)

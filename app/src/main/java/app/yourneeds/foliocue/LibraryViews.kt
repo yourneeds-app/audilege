@@ -48,12 +48,17 @@ import kotlinx.coroutines.withContext
 internal fun versionedCoverKey(key: String, revision: String): String =
     if (revision.isBlank()) key else "versioned:$key:$revision"
 
-internal class CoverStore(private val disk: File) {
+internal fun localCoverKey(file: File) = versionedCoverKey(file.absolutePath, "${file.length()}-${file.lastModified()}")
+
+internal class CoverStore private constructor(disk: File) {
+    private val files = CoverFiles(disk)
     private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private val locks = Array(32) { Mutex() }
     private val slots = Semaphore(4)
+
+    fun cached(key: String): Bitmap? = cache.get(key)
 
     suspend fun get(key: String, load: () -> InputStream?): Bitmap? = get(key, listOf(load))
 
@@ -61,72 +66,32 @@ internal class CoverStore(private val disk: File) {
         locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
             cache.get(key) ?: slots.withPermit {
                 withContext(Dispatchers.IO) {
-                    val file = if (key.startsWith("versioned:")) File(disk, keyOf(key) + ".cover") else null
-                    val saved = file?.let { runCatching { it.inputStream().use { stream -> decodeCover(readCover(stream) ?: return@use null) } }.getOrNull() }
-                    if (file != null && saved != null) {
-                        if (System.currentTimeMillis() - file.lastModified() >= 86_400_000) file.setLastModified(System.currentTimeMillis())
-                        cache.put(key, saved)
-                        return@withContext saved
+                    files.load(key, sources, ::decodeCover, onPrimary = { cache.put(key, it) }) { bitmap ->
+                        val format = if (bitmap.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                        ByteArrayOutputStream().use { out ->
+                            if (bitmap.compress(format, 90, out)) out.toByteArray() else null
+                        }
                     }
-                    sources.withIndex().firstNotNullOfOrNull { (index, source) ->
-                        runCatching {
-                            val bytes = source()?.use(::readCover) ?: return@runCatching null
-                            decodeCover(bytes)?.also {
-                                if (index == 0 && file != null && bytes.size <= 2 * 1024 * 1024) saveCover(file, bytes)
-                            }
-                        }.getOrNull()
-                    }?.also { cache.put(key, it) }
                 }
             }
         }
 
-    private fun saveCover(file: File, bytes: ByteArray) = runCatching {
-        disk.mkdirs()
-        val temporary = File.createTempFile("cover-", ".tmp", disk)
-        try {
-            temporary.writeBytes(bytes)
-            if (temporary.renameTo(file)) trimDisk(disk)
-        } finally { temporary.delete() }
-    }
-
-    private fun readCover(stream: InputStream): ByteArray? {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(32 * 1024)
-        while (true) {
-            val count = stream.read(buffer)
-            if (count < 0) break
-            if (out.size() + count > 12 * 1024 * 1024) return null
-            out.write(buffer, 0, count)
-        }
-        return out.toByteArray()
-    }
-
-    private fun decodeCover(bytes: ByteArray): Bitmap? {
+    private fun decodeCover(file: File): Bitmap? {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        BitmapFactory.decodeFile(file.path, options)
         if (options.outWidth < 1 || options.outHeight < 1) return null
         options.inSampleSize = 1
         while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1400) {
             options.inSampleSize *= 2
         }
         options.inJustDecodeBounds = false
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        return BitmapFactory.decodeFile(file.path, options)
     }
 
-    private companion object {
-        private var writes = 0
-
-        @Synchronized fun trimDisk(disk: File) {
-            if (writes++ % 8 != 0) return
-            val covers = disk.listFiles { file -> file.extension == "cover" }.orEmpty()
-            var size = covers.sumOf(File::length)
-            if (size <= 64L * 1024 * 1024) return
-            for (file in covers.sortedBy(File::lastModified)) {
-                val length = file.length()
-                if (file.delete()) size -= length
-                if (size <= 48L * 1024 * 1024) break
-            }
-        }
+    companion object {
+        private var instance: CoverStore? = null
+        @Synchronized fun shared(context: android.content.Context): CoverStore =
+            instance ?: CoverStore(File(context.cacheDir, "covers")).also { instance = it }
     }
 }
 
@@ -136,10 +101,8 @@ internal fun BookCover(title: String, covers: CoverStore, key: String, load: () 
 
 @Composable
 internal fun BookCover(title: String, covers: CoverStore, key: String, sources: List<() -> InputStream?>, modifier: Modifier, crop: Boolean = false) {
-    val bitmap by produceState<Bitmap?>(null, key) {
-        value = null
-        value = covers.get(key, sources)
-    }
+    var bitmap by remember(covers, key) { mutableStateOf(covers.cached(key)) }
+    LaunchedEffect(covers, key) { if (bitmap == null) bitmap = covers.get(key, sources) }
     BoxWithConstraints(modifier.clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         val image = bitmap
         if (image != null) {
@@ -184,7 +147,7 @@ internal fun LibraryTile(item: ShelfItem, covers: CoverStore, list: Boolean, ena
     val square = item.category == "podcast" || item.category == "audio"
     val artwork: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
-            BookCover(item.title, covers, item.key, item.cover, Modifier.matchParentSize(), crop = item.category == "podcast")
+            BookCover(item.title, covers, item.coverKey, item.cover, Modifier.matchParentSize(), crop = item.category == "podcast")
             if (item.played || item.percent >= 100.0) {
                 Surface(modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(24.dp),
                     shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
@@ -255,11 +218,11 @@ internal fun DetailScreen(
     var choice by remember(book, started) { mutableStateOf(if (audioOnly) Mode.Listen else savedMode(prefs, book.localFile, publication)) }
     var confirm by remember(book) { mutableStateOf(false) }
     val coverKey = book.coverKey
-    val loadCover: () -> InputStream? = {
-        book.coverLoader?.let { runCatching { it() }.getOrNull() }
-            ?: publication?.cover?.let(publication::open)
+    val coverSources = buildList<() -> InputStream?> {
+        book.coverLoader?.let(::add)
+        if (book.entry.podcastCover == null) publication?.cover?.let { path -> add { publication.open(path) } }
     }
-    CoverTheme(covers, coverKey, loadCover) {
+    CoverTheme(covers, coverKey, coverSources) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
             FolioBar(stringResource(R.string.book_info), back = close, backEnabled = !busy)
             Column(Modifier.weight(1f).align(Alignment.CenterHorizontally)
@@ -271,7 +234,7 @@ internal fun DetailScreen(
                 BoxWithConstraints {
                     val coverWidth = if (maxWidth >= 600.dp) 190.dp else (maxWidth * .42f).coerceAtMost(160.dp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        BookCover(title, covers, coverKey, loadCover, Modifier.width(coverWidth).aspectRatio(if (audioOnly) 1f else .70f), crop = audioOnly)
+                        BookCover(title, covers, coverKey, coverSources, Modifier.width(coverWidth).aspectRatio(if (audioOnly) 1f else .70f), crop = audioOnly)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold)

@@ -25,6 +25,8 @@ internal fun rememberStream(store: SharedPreferences, file: File, book: OnlineBo
                             title: String, author: String, sections: Int, primary: Long?) {
     val record = JSONObject().put("book", book.detail.id).put("edition", book.detail.fileId)
         .put("title", title).put("author", author).put("sections", sections)
+        .put("coverRevision", book.detail.coverRevision).put("category", book.detail.category)
+    book.detail.podcastCover?.saveTo(record)
     val existingPrimary = store.getString(file.name, null)?.let { runCatching { JSONObject(it).optLong("primary") }.getOrNull() }
     (primary ?: existingPrimary)?.takeIf { it > 0 }?.let { record.put("primary", it) }
     store.edit().putString(file.name, record.toString()).apply()
@@ -55,6 +57,8 @@ private fun collectEditions(
             val current = byUrl[url]
             val entry = current?.copy(editionFileId = edition) ?: CatalogEntry(record.optString("title"), url, true,
                 record.optString("author"), editionFileId = edition,
+                category = record.optString("category"), coverRevision = record.optString("coverRevision"),
+                podcastCover = record.podcastCover(),
                 primaryFileId = record.optLong("primary").takeIf { it > 0 })
             addRemote(entry, false, record.optInt("sections"))
         }
@@ -67,9 +71,9 @@ private fun collectEditions(
             val fileId = stored?.getOrNull(1)?.toLongOrNull()
             if (id != null && fileId != null && lastUrl == "$api/books/$id") {
                 val uri = URI(lastUrl)
-                val entry = CatalogEntry(display.getString("last.title.${folder.name}", "").orEmpty(), uri, true,
+                val entry = byUrl[uri]?.copy(editionFileId = fileId) ?: CatalogEntry(display.getString("last.title.${folder.name}", "").orEmpty(), uri, true,
                     display.getString("last.author.${folder.name}", "").orEmpty(), editionFileId = fileId,
-                    primaryFileId = byUrl[uri]?.primaryFileId)
+                )
                 addRemote(entry, false, display.getInt("last.sections.${folder.name}", 0))
             }
         }
@@ -155,16 +159,32 @@ internal fun continueReadingBooks(
                 else -> Mode.Read
             }
             val title = entry?.title?.takeIf(String::isNotBlank) ?: publication?.title.orEmpty()
-            val artworkKey = versionedCoverKey("${edition.file.absolutePath}#${mode.name}", entry?.coverRevision.orEmpty())
-            val item = ShelfItem(artworkKey, title,
-                publication?.author ?: entry?.author.orEmpty(), {
-                    val audio = if (mode == Mode.Listen) {
-                        entry?.url?.path?.substringAfterLast('/')?.toLongOrNull()?.let { id ->
-                            runCatching { orbit?.audiobookCover(id) }.getOrNull()
-                        } ?: publication?.audiobookCover?.let(publication::open)
-                    } else null
-                    audio ?: publication?.cover?.let(publication::open) ?: entry?.let(cover)
-                }, { resume(edition.local, entry, mode) }, category = if (OfflineBooks.isPodcast(reader, edition.file)) "podcast" else entry?.category.orEmpty())
+            val storedPodcast = if (entry?.podcastCover == null && OfflineBooks.isPodcast(reader, edition.file))
+                OfflineBooks.online(reader, edition.file, orbit)?.detail?.podcastCover else null
+            val podcastCover = entry?.podcastCover ?: storedPodcast
+            val bookId = entry?.url?.path?.substringAfterLast('/')?.toLongOrNull()
+            val artworkKey = when {
+                orbit != null && podcastCover != null -> podcastCover.key(orbit)
+                orbit != null && entry != null && mode != Mode.Listen -> orbit.coverKey(entry)
+                orbit != null && entry != null && bookId != null && entry.coverRevision.isNotBlank() -> orbit.listeningKey(bookId, entry.coverRevision)
+                edition.file.isFile && mode != Mode.Listen -> localCoverKey(edition.file)
+                else -> versionedCoverKey("${edition.file.absolutePath}#${mode.name}", entry?.coverRevision.orEmpty())
+            }
+            val coverSources = buildList<() -> InputStream?> {
+                if (orbit != null && podcastCover != null) {
+                    add { orbit.podcastCover(podcastCover) }
+                    return@buildList
+                }
+                if (mode == Mode.Listen) {
+                    if (orbit != null && bookId != null) add { orbit.audiobookCover(bookId) }
+                    publication?.audiobookCover?.let { path -> add { publication.open(path) } }
+                }
+                if (entry != null) add { cover(entry) }
+                publication?.cover?.let { path -> add { publication.open(path) } }
+            }
+            val item = ShelfItem(artworkKey, title, publication?.author ?: entry?.author.orEmpty(),
+                coverSources.firstOrNull() ?: { null }, { resume(edition.local, entry, mode) },
+                category = if (OfflineBooks.isPodcast(reader, edition.file)) "podcast" else entry?.category.orEmpty())
             val showLocalChapter = !serverPosition || reader.getFloat("$id.shelfPercent", -1f) == percent
             val knownChapter = showLocalChapter && (reader.contains("$id.chapter") || reader.contains("$id.shelfChapterIndex"))
             val label = if (knownChapter && reader.getInt("$id.shelfChapterIndex", -1) == index)
@@ -172,7 +192,7 @@ internal fun continueReadingBooks(
             val chapter = if (serverPosition && entry?.resumeChapter != null) stringResource(R.string.shelf_chapter, entry.resumeChapter) else label ?: if (knownChapter && index in 0 until edition.sections)
                 stringResource(R.string.shelf_section, index + 1, edition.sections) else ""
             add(RecentBook(item, mode, chapter, percent?.div(100f) ?:
-                if (index > 0 && edition.sections > 0) index.toFloat() / edition.sections else null))
+                if (index > 0 && edition.sections > 0) index.toFloat() / edition.sections else null, coverSources))
         }
     }
 }

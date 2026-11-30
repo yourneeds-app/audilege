@@ -42,9 +42,10 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, catalog: OrbitCatalog? = null, close: () -> Unit) {
+internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, catalog: OrbitCatalog?,
+                                      catalogById: Map<Long?, CatalogEntry>, close: () -> Unit) {
     val store = remember { ListeningStats(context) }
-    val covers = remember { CoverStore(java.io.File(context.cacheDir, "covers")) }
+    val covers = remember { CoverStore.shared(context) }
     val profileId = profile?.id ?: "local"
     val identity = catalog?.statisticsIdentity
     var kindName by rememberSaveable(profileId) { mutableStateOf(ActivityKind.ALL.name) }
@@ -240,8 +241,8 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
                 }
                 if (recap.books.isEmpty()) item { Text(stringResource(R.string.statistics_period_empty)) }
                 itemsIndexed(if (allBooks) recap.books else recap.books.take(5), key = { _, book -> book.key }) { index, book ->
-                    val sources = remember(book.key, profile, catalog) {
-                        statisticsCoverSources(context, profile?.id ?: "local", book.key, catalog)
+                    val artwork = remember(book.key, profile, catalog, catalogById, kind) {
+                        statisticsCover(context, profile?.id ?: "local", book.key, catalog, catalogById, kind)
                     }
                     val expanded = book.key == expandedBook
                     OutlinedCard(onClick = { expandedBook = if (expanded) null else book.key },
@@ -250,7 +251,7 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text((index + 1).toString(), style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            BookCover(book.title, covers, "statistics:${profile?.id}:${book.key}", sources,
+                            BookCover(book.title, covers, artwork.first, artwork.second,
                                 Modifier.width(44.dp).aspectRatio(if (kind == ActivityKind.READ) .70f else 1f))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(book.title, fontWeight = FontWeight.SemiBold, maxLines = if (expanded) Int.MAX_VALUE else 2,

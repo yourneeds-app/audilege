@@ -23,7 +23,7 @@ internal object OfflineBooks {
         if (entry.category != "podcast") return false
         val key = "podcast.${keyOf(file.absolutePath)}"
         val data = org.json.JSONObject().put("show", entry.showTitle).put("key", entry.showKey)
-            .put("published", entry.added).toString()
+            .put("published", entry.added).also { entry.podcastCover?.saveTo(it) }.toString()
         if (prefs.getString(key, null) == data) return false
         prefs.edit().putString(key, data).apply()
         return true
@@ -36,7 +36,7 @@ internal object OfflineBooks {
         if (data != null) {
             val show = org.json.JSONObject(data)
             return entry.copy(category = "podcast", showKey = show.optString("key"), showTitle = show.optString("show"),
-                added = show.optLong("published").takeIf { it > 0 })
+                added = show.optLong("published").takeIf { it > 0 }, podcastCover = show.podcastCover())
         }
         return entry.copy(category = when {
             publication.audioOnly -> "audio"
@@ -79,7 +79,9 @@ internal object OfflineBooks {
         if (saved.size != 2) return null
         val id = saved[0].toLongOrNull()?.takeIf { it > 0 } ?: return null
         val fileId = saved[1].toLongOrNull()?.takeIf { it > 0 } ?: return null
-        return OnlineBook(catalog, OrbitBook(id, fileId, "", "", podcast = preferences.contains("podcast.$bookKey")))
+        val podcast = preferences.getString("podcast.$bookKey", null)
+        return OnlineBook(catalog, OrbitBook(id, fileId, "", "", podcast = podcast != null,
+            podcastCover = podcast?.let { org.json.JSONObject(it).podcastCover() }))
     }
 
     suspend fun flush(preferences: SharedPreferences, folder: File, catalog: OrbitCatalog) = withContext(Dispatchers.IO) {

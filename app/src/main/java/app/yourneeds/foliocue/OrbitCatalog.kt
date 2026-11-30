@@ -18,6 +18,7 @@ internal data class OrbitBook(
     val series: String = "", val narrator: String = "", val pages: Int? = null,
     val hasAudiobookCover: Boolean? = null, val podcast: Boolean = false, val coverRevision: String = "",
     val title: String = "", val category: String = "", val readAlongBookId: Long? = null, val primaryFileId: Long? = null,
+    val podcastCover: PodcastCover? = null,
 ) {
     val audioOnly get() = category == "audio" || category == "podcast" || podcast
 }
@@ -47,6 +48,7 @@ internal class OrbitCatalog(
         private set
     @Volatile private var groupedProgress: Boolean? = null
     override val statisticsIdentity: String = keyOf("${profile.api}\n${profile.user}")
+    val artworkIdentity = "${profile.id}:$statisticsIdentity"
 
     override fun statisticsTimezone(): String = withSession { token ->
         val account = json(URI("$api/auth/me"), null, token)
@@ -237,6 +239,7 @@ internal class OrbitCatalog(
         return CatalogEntry(title.ifBlank { "#$id" }, URI("$api/books/$id"), true, author(book),
             editionFileId = edition, primaryFileId = primary, readingPercent = percent, category = book.optString("category"),
             coverRevision = book.optString("coverRevision"),
+            podcastCover = book.podcastCover(),
             narrator = book.optJSONObject("metadata")?.optString("narrator").orEmpty(),
             played = book.optBoolean("played"),
             series = book.optJSONObject("metadata")?.optString("series").orEmpty(),
@@ -344,7 +347,8 @@ internal class OrbitCatalog(
             book.optString("category") == "podcast", book.optString("coverRevision"),
             book.optString("title"), book.optString("category"),
             book.optLong("readAlongBookId").takeIf { it > 0 },
-            files.objects().firstOrNull { it.optString("role") == "primary" }?.optLong("id")?.takeIf { it > 0 })
+            files.objects().firstOrNull { it.optString("role") == "primary" }?.optLong("id")?.takeIf { it > 0 },
+            book.podcastCover())
     }
 
     fun publication(book: OrbitBook, title: String): Publication = Publication(
@@ -363,6 +367,17 @@ internal class OrbitCatalog(
 
     fun cover(id: Long): InputStream = withSession { token ->
         openStream(URI("$api/books/$id/thumbnail?size=360"), token)
+    }
+
+    fun coverKey(entry: CatalogEntry): String =
+        entry.podcastCover?.key(this) ?: versionedCoverKey("${profile.id}:${entry.url}", entry.coverRevision)
+
+    fun listeningKey(id: Long, revision: String) = versionedCoverKey("audio:$artworkIdentity:$id", revision)
+
+    fun podcastCover(cover: PodcastCover): InputStream? {
+        val revision = cover.revision ?: return null
+        val encoded = java.net.URLEncoder.encode(revision, "UTF-8")
+        return withSession { token -> openStream(URI("$api/podcasts/${cover.subscriptionId}/cover?size=360&rev=$encoded"), token) }
     }
 
     fun audiobookCover(id: Long): InputStream = withSession { token ->
