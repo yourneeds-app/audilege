@@ -56,6 +56,26 @@ internal data class QueueTitle(val id: Long, val title: String)
 
 internal enum class ShelfStatus { All, Started, Finished }
 
+internal fun groupedShelf(items: List<ShelfItem>, status: ShelfStatus): List<ShelfItem> {
+    val ebooks = items.filter { it.category == "ebook" }.mapNotNull { it.bookId }.toSet()
+    val companions = items.filter { it.category == "audio" && it.companionId in ebooks }.groupBy { it.companionId }
+    return items.mapNotNull { item ->
+        if (item.category == "audio" && item.companionId in ebooks) return@mapNotNull null
+        val other = if (item.category == "ebook") companions[item.bookId] else null
+        val display = if (other.isNullOrEmpty()) item else item.copy(
+            played = item.played || other.any { it.played },
+            percent = maxOf(item.percent, other.maxOf { it.percent }),
+        )
+        display.takeIf {
+            when (status) {
+                ShelfStatus.All -> true
+                ShelfStatus.Started -> !it.played && it.percent > 0.0 && it.percent < 100.0
+                ShelfStatus.Finished -> it.played || it.percent >= 100.0
+            }
+        }
+    }
+}
+
 internal data class RecentBook(val item: ShelfItem, val mode: Mode, val chapter: String, val fraction: Float?)
 
 @Composable
@@ -185,16 +205,10 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
             (facetAuthor.isEmpty() || it.author.equals(facetAuthor, true)) &&
             (facetSeries.isEmpty() || it.series.equals(facetSeries, true)) &&
             (facetNarrator.isEmpty() || it.narrator.equals(facetNarrator, true)) &&
-            (tab != ShelfTab.Library || when (status) {
-                ShelfStatus.All -> true
-                ShelfStatus.Started -> !it.played && it.percent > 0.0 && it.percent < 100.0
-                ShelfStatus.Finished -> it.played || it.percent >= 100.0
-            }) &&
             (it.title.contains(term, true) || it.author.contains(term, true) || it.showTitle.contains(term, true) ||
                 it.narrator.contains(term, true) || it.series.contains(term, true)) }
         val alphabet = compareBy<ShelfItem, String>(String.CASE_INSENSITIVE_ORDER) { it.title }
-        val visibleEbooks = filtered.filter { it.category == "ebook" }.mapNotNull { it.bookId }.toSet()
-        val grouped = filtered.filterNot { it.category == "audio" && it.companionId in visibleEbooks }
+        val grouped = groupedShelf(filtered, if (tab == ShelfTab.Library) status else ShelfStatus.All)
         val ordering = when (if (home) 0 else sort) {
             0 -> compareByDescending<ShelfItem> { it.added }.then(alphabet)
             1 -> compareBy<ShelfItem> { it.added == null }.thenBy { it.added }.then(alphabet)
