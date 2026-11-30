@@ -288,8 +288,8 @@ private fun ProfileStatisticsCard(finished: Int?, current: Int, longest: Int) {
     val valueStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
     val labelStyle = MaterialTheme.typography.bodySmall
     val measurer = rememberTextMeasurer()
-    val minimumTextWidth = remember(measurer, metrics, valueStyle, labelStyle) {
-        metrics.maxOf { (label, value) ->
+    val minimumTextWidths = remember(measurer, metrics, valueStyle, labelStyle) {
+        metrics.map { (label, value) ->
             maxOf(measurer.measure(value, style = valueStyle).size.width,
                 label.split(' ').maxOf { measurer.measure(it, style = labelStyle).size.width })
         }
@@ -302,8 +302,9 @@ private fun ProfileStatisticsCard(finished: Int?, current: Int, longest: Int) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val spacing = 6.dp
                 val inset = 8.dp
-                val minimumWidth = with(LocalDensity.current) { minimumTextWidth.toDp() } + inset + 1.dp
-                val columnsFit = maxWidth >= minimumWidth * metrics.size + spacing * (metrics.size - 1)
+                val minimumWidths = with(LocalDensity.current) { minimumTextWidths.map { it.toDp() + inset + 1.dp } }
+                val available = maxWidth - spacing * (metrics.size - 1)
+                val equalColumns = available / metrics.size >= minimumWidths.max()
                 val metric = @Composable { label: String, value: String, modifier: Modifier ->
                     Row(modifier.semantics(mergeDescendants = true) {}) {
                         VerticalDivider()
@@ -313,9 +314,12 @@ private fun ProfileStatisticsCard(finished: Int?, current: Int, longest: Int) {
                         }
                     }
                 }
-                if (columnsFit) {
+                if (available >= minimumWidths.reduce { total, width -> total + width }) {
                     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                        metrics.forEach { (label, value) -> metric(label, value, Modifier.weight(1f).fillMaxHeight()) }
+                        metrics.forEachIndexed { index, (label, value) ->
+                            val weight = if (equalColumns) 1f else minimumWidths[index].value
+                            metric(label, value, Modifier.weight(weight).fillMaxHeight())
+                        }
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
