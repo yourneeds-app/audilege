@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -229,54 +231,97 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
                     }
                 }
                 item(key = "account") {
-                    OutlinedCard(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.activity_account_totals), style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { heading() })
-                            StatisticNumbers(listOfNotNull(
-                                syncInfo?.completedBooks?.let {
-                                    stringResource(R.string.activity_finished) to it.toString()
-                                },
-                                stringResource(R.string.activity_current_streak) to summary.currentStreak.toString(),
-                                stringResource(R.string.activity_record_streak) to summary.bestStreak.toString()
-                            ))
-                            val info = syncInfo
-                            if (info?.error != null || (info?.pending ?: 0) > 0 || syncDetails) {
-                                val message = when {
-                                    syncing -> R.string.statistics_syncing
-                                    info?.error == "sign_in" -> R.string.statistics_sync_sign_in
-                                    info?.error == "unsupported" -> R.string.statistics_sync_unsupported
-                                    info?.error != null -> R.string.statistics_sync_offline
-                                    (info?.pending ?: 0) > 0 -> R.string.statistics_sync_collected
-                                    (info?.lastSync ?: 0) > 0 -> R.string.statistics_sync_done
-                                    else -> R.string.statistics_sync_pending
-                                }
-                                Text(stringResource(message), style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    ProfileStatisticsCard(syncInfo?.completedBooks, summary.currentStreak, summary.bestStreak)
+                }
+                item(key = "sync") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val info = syncInfo
+                        if (info?.error != null || (info?.pending ?: 0) > 0 || syncDetails) {
+                            val message = when {
+                                syncing -> R.string.statistics_syncing
+                                info?.error == "sign_in" -> R.string.statistics_sync_sign_in
+                                info?.error == "unsupported" -> R.string.statistics_sync_unsupported
+                                info?.error != null -> R.string.statistics_sync_offline
+                                (info?.pending ?: 0) > 0 -> R.string.statistics_sync_collected
+                                (info?.lastSync ?: 0) > 0 -> R.string.statistics_sync_done
+                                else -> R.string.statistics_sync_pending
                             }
-                            if (syncDetails) {
-                                val locale = LocalConfiguration.current.locales[0]
-                                val stamp = info?.lastSync?.takeIf { it > 0 }?.let {
-                                    Instant.ofEpochMilli(it).atZone(statisticsZone(info.timezone))
-                                        .format(DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withLocale(locale))
-                                }
-                                Text(listOfNotNull(profile?.label, info?.timezone, stamp).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.statistics_streak_hint), style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(message), style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                        if (syncDetails) {
+                            val locale = LocalConfiguration.current.locales[0]
+                            val stamp = info?.lastSync?.takeIf { it > 0 }?.let {
+                                Instant.ofEpochMilli(it).atZone(statisticsZone(info.timezone))
+                                    .format(DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withLocale(locale))
                             }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TextButton(onClick = { syncDetails = !syncDetails }) {
-                                    Text(stringResource(if (syncDetails) R.string.activity_hide_sync else R.string.activity_show_sync))
-                                }
-                                if (syncDetails || info?.error != null || (info?.pending ?: 0) > 0)
-                                    TextButton(onClick = { scope.launch { synchronize() } }, enabled = !syncing) {
-                                        Text(stringResource(R.string.statistics_sync_now))
-                                    }
+                            Text(listOfNotNull(profile?.label, info?.timezone, stamp).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.statistics_streak_hint), style = MaterialTheme.typography.bodySmall)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = { syncDetails = !syncDetails }) {
+                                Text(stringResource(if (syncDetails) R.string.activity_hide_sync else R.string.activity_show_sync))
                             }
+                            if (syncDetails || info?.error != null || (info?.pending ?: 0) > 0)
+                                TextButton(onClick = { scope.launch { synchronize() } }, enabled = !syncing) {
+                                    Text(stringResource(R.string.statistics_sync_now))
+                                }
                         }
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileStatisticsCard(finished: Int?, current: Int, longest: Int) {
+    val locale = LocalConfiguration.current.locales[0]
+    val numbers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val metrics = listOf(
+        stringResource(R.string.activity_finished) to (finished?.let { numbers.format(it) } ?: "—"),
+        stringResource(R.string.activity_current_streak) to pluralStringResource(R.plurals.activity_streak_days, current, numbers.format(current)),
+        stringResource(R.string.activity_record_streak) to pluralStringResource(R.plurals.activity_streak_days, longest, numbers.format(longest))
+    )
+    val valueStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+    val labelStyle = MaterialTheme.typography.bodySmall
+    val measurer = rememberTextMeasurer()
+    val minimumTextWidth = remember(measurer, metrics, valueStyle, labelStyle) {
+        metrics.maxOf { (label, value) ->
+            maxOf(measurer.measure(value, style = valueStyle).size.width,
+                label.split(' ').maxOf { measurer.measure(it, style = labelStyle).size.width })
+        }
+    }
+    OutlinedCard(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape,
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.activity_account_totals), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() })
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val spacing = 6.dp
+                val inset = 8.dp
+                val minimumWidth = with(LocalDensity.current) { minimumTextWidth.toDp() } + inset + 1.dp
+                val columnsFit = maxWidth >= minimumWidth * metrics.size + spacing * (metrics.size - 1)
+                val metric = @Composable { label: String, value: String, modifier: Modifier ->
+                    Row(modifier.semantics(mergeDescendants = true) {}) {
+                        VerticalDivider()
+                        Column(Modifier.padding(start = inset), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(value, style = valueStyle)
+                            Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (columnsFit) {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                        metrics.forEach { (label, value) -> metric(label, value, Modifier.weight(1f).fillMaxHeight()) }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        metrics.forEach { (label, value) -> metric(label, value, Modifier.height(IntrinsicSize.Min)) }
+                    }
+                }
             }
         }
     }

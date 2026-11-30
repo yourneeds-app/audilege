@@ -141,7 +141,7 @@
     <string name="listening_statistics">Statistiken</string>
     <string name="statistics_total">Gesamte Aktivitätszeit</string>
     <string name="statistics_best_streak">Bester Audilege-Streak</string>
-    <string name="statistics_streak_hint">Jeder Tag mit erfasster Aktivität zählt. Es gilt die Zeitzone deines Kontos. Deinen Streak von gestern kannst du heute fortsetzen.</string>
+    <string name="statistics_streak_hint">Jeder Tag mit erfasster Aktivität zählt. Es gilt die Zeitzone deines Kontos. Deine Serie von gestern kannst du heute fortsetzen.</string>
     <string name="statistics_seconds">%1$d s</string>
     <string name="statistics_minutes">%1$d m</string>
     <string name="statistics_hours_minutes">%1$d h %2$d m</string>

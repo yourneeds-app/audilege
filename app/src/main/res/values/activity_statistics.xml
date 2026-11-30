@@ -10,10 +10,14 @@
     <string name="activity_completed_total">Completed books, all time: %1$d</string>
     <string name="activity_unknown_hint">Some server sessions have no recognized activity type. They count under All activity only.</string>
     <string name="activity_per_active_day">Avg. per active day</string>
-    <string name="activity_account_totals">Your account · All time</string>
-    <string name="activity_finished">Finished titles</string>
-    <string name="activity_current_streak">Current streak (days)</string>
-    <string name="activity_record_streak">Best streak (days)</string>
+    <string name="activity_account_totals">Your profile · All time</string>
+    <string name="activity_finished">Finished books</string>
+    <string name="activity_current_streak">Current streak</string>
+    <string name="activity_record_streak">Longest streak</string>
+    <plurals name="activity_streak_days">
+        <item quantity="one">%1$s day</item>
+        <item quantity="other">%1$s days</item>
+    </plurals>
     <string name="activity_hide_sync">Hide account details</string>
     <string name="activity_show_sync">Account details</string>
     <string name="activity_title_days">Active days: %1$d · Most active days</string>
