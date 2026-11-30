@@ -133,12 +133,15 @@ internal fun continueReadingBooks(
         for (edition in ordered) {
             val id = edition.key
             val entry = edition.entry
+            if (reader.getBoolean("$id.markedFinished", false)) continue
             val pending = reader.contains("$id.sync.pending")
+            val localPercent = reader.getFloat("$id.shelfPercent", -1f).takeIf { it in 0f..100f }
+            if (entry?.played == true || (!pending && (entry?.readingPercent ?: 0.0) >= 100.0)) continue
+            if (localPercent == 100f && (pending || reader.getLong("$id.shelfProgressAt", 0L) >= (entry?.updated ?: 0L))) continue
             val associated = orbit != null && reader.contains("edition.$id")
             if (dashboard != null && !edition.fromDashboard && associated && !pending && !edition.secondary) continue
             val serverPosition = edition.fromDashboard && !pending
-            val percent = if (serverPosition) entry?.readingPercent?.toFloat() else
-                reader.getFloat("$id.shelfPercent", -1f).takeIf { it in 0f..100f }
+            val percent = if (serverPosition) entry?.readingPercent?.toFloat() else localPercent
             val index = reader.getInt("$id.chapter", 0)
             val olderPosition = index > 0 || reader.getInt("$id.scroll.$index", 0).let { it > 0 || it < -1 } ||
                 reader.getInt("$id.elapsed.$index", 0) > 0 || reader.getInt("$id.cue.$index", 0) > 0
@@ -174,4 +177,4 @@ internal fun continueReadingBooks(
     }
 }
 
-private val shelfFields = setOf("shelfPercent", "chapter", "shelfOpenedAt", "mode", "sync.pending", "shelfChapter")
+private val shelfFields = setOf("shelfPercent", "chapter", "shelfOpenedAt", "mode", "sync.pending", "shelfChapter", "markedFinished")

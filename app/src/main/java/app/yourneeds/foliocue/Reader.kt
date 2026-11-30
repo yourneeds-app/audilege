@@ -486,6 +486,7 @@ internal class Narration(
     init { tonePrefs.registerOnSharedPreferenceChangeListener(toneListener) }
 
     fun progress(): TrackProgress {
+        if (finished) return TrackProgress(clock.duration, clock.duration)
         val ms = if (prepared && !seeking) remote?.currentPosition ?: player?.currentPosition ?: startMs else startMs
         return TrackProgress(clock.elapsed(index, ms), clock.duration)
     }

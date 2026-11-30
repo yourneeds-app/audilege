@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val PAGE_SIZE = 60
-private val excludedContinueStatuses = setOf("unread", "read", "skimmed", "abandoned")
+private val excludedContinueStatuses = setOf("unread", "read", "finished", "skimmed", "abandoned")
 internal class OrbitHttp(val status: Int) : Exception("BookOrbit HTTP $status")
 
 internal data class OrbitBook(
@@ -220,7 +220,7 @@ internal class OrbitCatalog(
         (0 until values.length()).mapNotNull { index -> (values.opt(index) as? Number)?.toLong()?.takeIf { it > 0 } }.toSet()
 
     private fun continueEntry(book: JSONObject): CatalogEntry? {
-        if (book.optString("readStatus") in excludedContinueStatuses) return null
+        if (book.optBoolean("played") || book.optString("readStatus") in excludedContinueStatuses) return null
         val percent = book.optDouble("readingProgress", Double.NaN)
         if (!percent.isFinite() || percent <= 0.0 || percent >= 100.0) return null
         // Reading progress belongs to the primary file. Another EPUB can have a different spine.

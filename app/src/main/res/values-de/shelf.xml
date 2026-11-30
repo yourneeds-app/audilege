@@ -65,6 +65,8 @@
     <string name="shelf_all_status">Jeder Status</string>
     <string name="shelf_started">Angefangen</string>
     <string name="shelf_finished">Abgeschlossen</string>
+    <string name="shelf_mark_finished">Als abgeschlossen markieren</string>
+    <string name="shelf_unmark_finished">Abschlussmarkierung aufheben</string>
     <string name="queue_title">Als Nächstes</string>
     <string name="queue_add">Zu „Als Nächstes“ hinzufügen</string>
     <string name="queue_empty">Die Warteschlange ist leer.</string>

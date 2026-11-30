@@ -63,7 +63,7 @@ internal fun BookReader(
     activity: MainActivity, file: File, book: Publication, initialMode: Mode?,
     accent: Accent, online: OnlineBook?, serverProgress: JSONObject?,
     covers: CoverStore, ownerScope: kotlinx.coroutines.CoroutineScope, resumeSession: Boolean = false,
-    openReadAlong: (() -> Unit)? = null,
+    openReadAlong: (() -> Unit)? = null, onFinishedReading: () -> Unit,
     backLabel: Int = R.string.back, close: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -611,6 +611,17 @@ internal fun BookReader(
                                         val next = targetPage.index + direction
                                         if (next in book.spine.indices) {
                                             navigate(ReaderTarget(next, offset = if (direction < 0) Int.MAX_VALUE else 0))
+                                        } else if (mode == Mode.Read && direction > 0 && view === page) {
+                                            page.capturePosition(null, countEnd = true) { cfi, fraction ->
+                                                if (view === page && fraction == 1.0) {
+                                                    val end = book.progressPayload(targetPage.index, cfi ?: targetPage.cfi, null, fraction, false)
+                                                        ?: return@capturePosition
+                                                    if (playback.activeBook?.file == file) playback.stop(savePosition = false)
+                                                    stage(end)
+                                                    if (sync?.pending != null) ownerScope.launch { syncPending() }
+                                                    onFinishedReading()
+                                                }
+                                            }
                                         }
                                     }
                                     page.onPassage = { passage -> selectedPassage = targetPage.index to passage }
@@ -715,7 +726,7 @@ internal fun BookReader(
                     (location.index + 1 until book.spine.size).any(book::mayHaveNarration) else displayed.index < book.spine.lastIndex
                 ReaderDock(
                     mode, displayed.index, canGoBack || (pageMode && pages.first > 0),
-                    canGoForward || (pageMode && pages.first + 1 < pages.second), playback.progress.takeIf { attached },
+                    canGoForward || mode == Mode.Read, playback.progress.takeIf { attached },
                     readyAudio?.takeIf { it.index == location.index }?.durationMs ?: 0, speed, playing,
                     (attached && playback.loading) || lookupInProgress,
                     playing || (attached && (playback.progress != null || audioError)) || chapterCues.isNotEmpty(),
@@ -726,7 +737,7 @@ internal fun BookReader(
                         else visit(ReaderTarget(displayed.index - 1))
                     },
                     onNext = {
-                        if (pageMode) view?.turn(1)
+                        if (pageMode || (mode == Mode.Read && displayed.index == book.spine.lastIndex)) view?.turn(1)
                         else if (mode == Mode.Listen && attached) playback.chapterBy(1)
                         else if (mode == Mode.Listen) listenJump = ListenJump(location.index + 1, 1)
                         else visit(ReaderTarget(displayed.index + 1))

@@ -22,6 +22,7 @@ class ContinueReadingApiTest {
         val cards = JSONArray().put(card(2, 0.1)).put(card(1, 93.5, "rereading")).put(card(2, 0.1))
             .put(card(3, 100.0)).put(card(4, 0.0)).put(card(5, 70.0, "read"))
             .put(card(6, 12.0, "abandoned")).put(card(7, 10.0, "unread")).put(card(8, 20.0, "skimmed"))
+            .put(card(10, 96.0, "finished")).put(card(11, 98.0).put("played", true))
             .put(card(9, 50.0).put("files", JSONArray("""[{"id":5,"format":"pdf","role":"primary"},
                 {"id":6,"format":"epub","role":"alternative"}]""")))
         withBookApi(respond = { path, _ ->

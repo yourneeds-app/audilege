@@ -65,6 +65,8 @@
     <string name="shelf_all_status">Any status</string>
     <string name="shelf_started">Started</string>
     <string name="shelf_finished">Finished</string>
+    <string name="shelf_mark_finished">Mark as finished</string>
+    <string name="shelf_unmark_finished">Undo completion mark</string>
     <string name="queue_title">Up next</string>
     <string name="queue_add">Add to Up next</string>
     <string name="queue_empty">The queue is empty.</string>

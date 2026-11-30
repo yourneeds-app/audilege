@@ -234,7 +234,8 @@ internal fun LibraryTile(item: ShelfItem, covers: CoverStore, list: Boolean, ena
 internal fun DetailScreen(
     book: BookDetail, covers: CoverStore, prefs: SharedPreferences, busy: Boolean, problem: Int?, storageRevision: Int,
     close: () -> Unit, openCompanion: (CatalogEntry) -> Unit, browseAuthor: (String) -> Unit,
-    browseSeries: (String) -> Unit, browseNarrator: (String) -> Unit, enqueue: (() -> Unit)?, open: (Mode, Boolean) -> Unit, download: () -> Unit, remove: () -> Unit,
+    browseSeries: (String) -> Unit, browseNarrator: (String) -> Unit, enqueue: (() -> Unit)?,
+    toggleFinished: (() -> Unit)?, open: (Mode, Boolean) -> Unit, download: () -> Unit, remove: () -> Unit,
 ) {
     val context = LocalContext.current
     val online = book.onlineBook
@@ -270,7 +271,7 @@ internal fun DetailScreen(
                 BoxWithConstraints {
                     val coverWidth = if (maxWidth >= 600.dp) 190.dp else (maxWidth * .42f).coerceAtMost(160.dp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        BookCover(title, covers, coverKey, loadCover, Modifier.width(coverWidth).aspectRatio(if (podcast) 1f else .70f), crop = podcast)
+                        BookCover(title, covers, coverKey, loadCover, Modifier.width(coverWidth).aspectRatio(if (audioOnly) 1f else .70f), crop = audioOnly)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold)
@@ -330,6 +331,18 @@ internal fun DetailScreen(
                 }
                 if (enqueue != null) TextButton(onClick = enqueue, enabled = !busy) {
                     Text(stringResource(R.string.queue_add))
+                }
+                if (toggleFinished != null) {
+                    val naturalEnd = (book.entry.readingPercent ?: 0.0) >= 100.0 ||
+                        (prefs.getFloat("$key.shelfPercent", 0f) >= 100f &&
+                            prefs.getLong("$key.shelfProgressAt", 0L) >= (book.entry.updated ?: 0L))
+                    TextButton(onClick = toggleFinished, enabled = !busy && !naturalEnd) {
+                        Text(stringResource(when {
+                            naturalEnd -> R.string.shelf_finished
+                            book.entry.played -> R.string.shelf_unmark_finished
+                            else -> R.string.shelf_mark_finished
+                        }))
+                    }
                 }
                 if (offline) {
                     Text(stringResource(R.string.shelf_offline_size, Formatter.formatFileSize(context, book.localFile.length())), style = MaterialTheme.typography.bodySmall)

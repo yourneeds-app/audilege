@@ -30,7 +30,8 @@ internal object OfflineBooks {
     }
 
     fun localEntry(prefs: SharedPreferences, file: File, publication: Publication): CatalogEntry {
-        val entry = CatalogEntry(publication.title, file.toURI(), true, publication.author)
+        val entry = CatalogEntry(publication.title, file.toURI(), true, publication.author,
+            played = prefs.getBoolean("${keyOf(file.absolutePath)}.markedFinished", false))
         val data = prefs.getString("podcast.${keyOf(file.absolutePath)}", null)
         if (data != null) {
             val show = org.json.JSONObject(data)

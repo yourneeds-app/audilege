@@ -136,13 +136,6 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
     LaunchedEffect(playerRequest) {
         if (playerRequest > 0) AudilegePlayback.activeBook?.takeIf { it.file.parentFile == folder }?.let { opened = it }
     }
-    val previousQueueFile = AudilegePlayback.advancedFrom
-    LaunchedEffect(previousQueueFile) {
-        if (previousQueueFile != null && opened?.file == previousQueueFile && opened?.mode == Mode.Listen) {
-            opened = AudilegePlayback.activeBook
-            details = null
-        }
-    }
     fun perform(failure: Int, task: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -237,10 +230,15 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             }
         }
     }
+    val catalogById = remember(history) { history.flatMap { it.page.entries }.filter { it.book }
+        .associateBy { it.url.path.substringAfterLast('/').toLongOrNull() } }
     fun localDetail(book: OpenBook): BookDetail {
         val publication = book.publication
         val online = OfflineBooks.online(readerPrefs,book.file,catalog as? OrbitCatalog)
-        return BookDetail(OfflineBooks.localEntry(readerPrefs,book.file,publication),online,book.file,publication,
+        val local = OfflineBooks.localEntry(readerPrefs,book.file,publication)
+        val remote = online?.detail?.id?.let(catalogById::get)
+        val entry = remote?.let { local.copy(played = it.played, readingPercent = it.readingPercent, updated = it.updated) } ?: local
+        return BookDetail(entry,online,book.file,publication,
             preferLocal = true, coverLoader = { publication.cover?.let(publication::open) })
     }
     fun navigate(target: ShelfTab) {
@@ -253,6 +251,26 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         details = null
         problem = null
         tab = target
+    }
+    fun returnHomeAfterBook() {
+        opened = null
+        settings = false
+        statistics = false
+        form = false
+        queueOpen = false
+        navigate(ShelfTab.Home)
+    }
+    val completion = AudilegePlayback.completion
+    LaunchedEffect(completion) {
+        if (completion != null) {
+            if (opened?.file == completion.file) {
+                if (completion.next == null) returnHomeAfterBook() else {
+                    opened = completion.next
+                    details = null
+                }
+            }
+            AudilegePlayback.consumeCompletion(completion)
+        }
     }
     fun browseFacet(author: String = "", series: String = "", narrator: String = "") {
         navigate(ShelfTab.Library)
@@ -363,6 +381,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             }
             key(book.file) { BookReader(activity,book.file,book.publication,book.mode,accent,book.online,book.serverProgress,covers,scope,
                 openReadAlong = openReadAlong,
+                onFinishedReading = ::returnHomeAfterBook,
                 resumeSession = book.resumeSession, backLabel = if (details != null && !settings && !statistics && !form)
                     R.string.reader_back else R.string.back) {
                 val bookKey = keyOf(book.file.absolutePath)
@@ -418,6 +437,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             ShelfItem(item.file.absolutePath,item.publication.title,item.publication.author,
                 { item.publication.cover?.let(item.publication::open) }, { details = localDetail(item); problem = null },caption,
                 entry.category, entry.added ?: item.file.lastModified(), entry.showKey, entry.showTitle,
+                played = entry.played || OfflineBooks.online(readerPrefs,item.file,orbit)?.detail?.id?.let { catalogById[it]?.played } == true,
                 percent = readerPrefs.getFloat("${keyOf(item.file.absolutePath)}.shelfPercent", 0f).toDouble())
         }
         val remote = current?.page?.entries.orEmpty().map { entry ->
@@ -446,7 +466,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 } ?: entry.readingPercent ?: 0.0,
                 narratorAction = entry.narrator.takeIf(String::isNotBlank)?.let { name -> { browseFacet(narrator = name) } },
                 resume = { showDetails(entry, entry.resumeMode ?: when (entry.category) {
-                    "audio" -> Mode.Listen
+                    "audio", "podcast" -> Mode.Listen
                     "audilege" -> Mode.Follow
                     else -> Mode.Read
                 }) })
@@ -487,12 +507,37 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         }
         val renderDetail: @Composable (BookDetail) -> Unit = { d ->
             key(d.localFile) {
+                val endpoint = d.onlineBook?.catalog?.takeIf { it.supportsSharedQueue }
+                val fileKey = keyOf(d.localFile.absolutePath)
+                val localOnly = d.preferLocal && !readerPrefs.contains("edition.$fileKey")
+                val toggleFinished: (() -> Unit)? = if (endpoint == null && !localOnly) null else ({
+                    val marked = !d.entry.played
+                    perform(R.string.catalog_error) {
+                        if (endpoint != null) {
+                            val id = requireNotNull(d.onlineBook).detail.id
+                            withContext(Dispatchers.IO) { endpoint.queue("played", id, remove = !marked) }
+                            history = history.map { screen ->
+                                val entries = screen.page.entries.map { entry ->
+                                    if (entry.book && entry.url.path.substringAfterLast('/').toLongOrNull() == id)
+                                        entry.copy(played = marked) else entry
+                                }
+                                screen.copy(page = screen.page.copy(entries = entries))
+                            }
+                        } else {
+                            readerPrefs.edit().putBoolean("$fileKey.markedFinished", marked).apply()
+                        }
+                        if (marked && AudilegePlayback.activeBook?.file == d.localFile) AudilegePlayback.stop()
+                        if (details?.localFile == d.localFile) details = d.copy(entry = d.entry.copy(played = marked))
+                        reload++
+                    }
+                })
                 DetailScreen(d,covers,readerPrefs,busy,problem,storageRevision,
                     close = { details = null; problem = null },
                     openCompanion = { showDetails(it) },
                     browseAuthor = { browseFacet(author = it) },
                     browseSeries = { browseFacet(series = it) },
                     browseNarrator = { browseFacet(narrator = it) },
+                    toggleFinished = toggleFinished,
                     enqueue = d.entry.url.path.substringAfterLast('/').toLongOrNull()
                         ?.takeIf { orbit?.supportsSharedQueue == true && d.entry.category in setOf("audio","audilege","podcast") }
                         ?.let { id -> { updateQueue("queue",id) } },

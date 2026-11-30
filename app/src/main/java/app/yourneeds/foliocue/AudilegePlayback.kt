@@ -350,8 +350,10 @@ internal object AudilegePlayback {
                             checkpoint()
                             if (sleepEndChapter) {
                                 sleep(0)
-                                pause()
+                                val hasMoreNarration = (chapter + 1 until publication.spine.size).any(publication::mayHaveNarration)
+                                if (hasMoreNarration) pause() else finishBook(advanceQueue = false)
                             } else stepChapter(1, completed = true)
+                            if (!isActive) return@launch
                         }
                         if (now - lastPersist >= 10_000) checkpoint()
                     }
@@ -563,13 +565,13 @@ internal object AudilegePlayback {
     private fun stepChapter(direction: Int, completed: Boolean) {
         val book = activeBook?.publication ?: return
         if (!canChapterBy(direction)) {
-            if (completed) continueQueue()
+            if (completed) finishBook()
             return
         }
         if (!completed) rememberPosition()
         checkpoint()
         val start = chapter + direction
-        if (!listenMode) {
+        if (!listenMode && !completed) {
             openChapter(start, null, false)
             return
         }
@@ -583,7 +585,7 @@ internal object AudilegePlayback {
                 loading = false
                 retryStep = null
                 if (target != null) openChapter(target, null, false)
-                else if (completed) continueQueue()
+                else if (completed) finishBook()
                 else if (playing) narration?.setPlaying(true, speed)
                 service?.refresh(force = true)
             } catch (cancel: CancellationException) { throw cancel }
@@ -595,20 +597,30 @@ internal object AudilegePlayback {
     }
 
     private var queueAdvance: Job? = null
-    var advancedFrom: File? by mutableStateOf(null)
+    data class Completion(val file: File, val next: OpenBook?)
+    var completion: Completion? by mutableStateOf(null)
         private set
 
-    private fun continueQueue() {
-        val finished = activeBook
-        val online = finished?.online
+    fun consumeCompletion(event: Completion) {
+        if (completion === event) completion = null
+    }
+
+    private fun finishBook(advanceQueue: Boolean = true) {
+        val finished = activeBook ?: return
+        val online = finished.online
         val ctx = context
         val storage = prefs
-        if (narration?.finished == true) {
-            finishedTitle = true
-            lastCheckpointMs = -1
-        }
+        finishedTitle = true
+        lastCheckpointMs = -1
         pause()
-        if (finished?.mode != Mode.Listen || online == null || !online.catalog.supportsSharedQueue || ctx == null || storage == null) return
+        fun closeFinishedBook() {
+            stop(savePosition = false)
+            completion = Completion(finished.file, null)
+        }
+        if (!advanceQueue || !listenMode || online == null || !online.catalog.supportsSharedQueue || ctx == null || storage == null) {
+            closeFinishedBook()
+            return
+        }
         queueAdvance?.cancel()
         queueAdvance = scope.launch {
             try {
@@ -619,19 +631,27 @@ internal object AudilegePlayback {
                     val connection = OnlineBook(online.catalog, detail)
                     val file = File(finished.file.parentFile, keyOf("${entry.url}#${detail.fileId}") + ".epub")
                     OpenBook(file,online.catalog.publication(detail,entry.title),Mode.Listen,connection,connection.progress())
-                } ?: return@launch
-                if (activeBook !== finished || playing || !listenMode) return@launch
-                val nextOnline = next.online ?: return@launch
+                }
+                if (activeBook !== finished || playing || !finishedTitle) return@launch
+                if (!listenMode) {
+                    stop(savePosition = false)
+                    return@launch
+                }
+                if (next == null) {
+                    closeFinishedBook()
+                    return@launch
+                }
+                val nextOnline = requireNotNull(next.online)
                 val bridge = ReadingSync.open(nextOnline,next.serverProgress,storage,keyOf(next.file.absolutePath))
                 val progress = bridge.resume ?: next.serverProgress
                 val position = progress?.place(next.publication, Mode.Listen)
                 queueAdvance = null
                 start(ctx,next,position?.chapter ?: 0,position?.anchor,false,bridge,position?.cfi,
                     progress?.optDouble("positionSeconds")?.takeIf(Double::isFinite))
-                advancedFrom = finished.file
+                completion = Completion(finished.file, activeBook)
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) {
-                // A failed queue lookup leaves the completed item paused and the next item available.
+                if (activeBook === finished && !playing && finishedTitle) closeFinishedBook()
             }
         }
     }
@@ -695,7 +715,7 @@ internal object AudilegePlayback {
     fun stop(savePosition: Boolean = true) {
         queueAdvance?.cancel()
         queueAdvance = null
-        advancedFrom = null
+        completion = null
         sampleListeningStats(SystemClock.elapsedRealtime())
         if (savePosition) checkpoint(syncNow = true) else flushListeningStats()
         requestStatisticsSync(force = true)
