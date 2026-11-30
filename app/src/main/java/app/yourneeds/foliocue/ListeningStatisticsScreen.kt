@@ -2,8 +2,6 @@ package app.yourneeds.foliocue
 
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,6 +19,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -102,46 +104,12 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
             LazyColumn(Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = AudilegeLayout.pageInset, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item {
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ActivityKind.entries.forEach { option ->
-                            FilterChip(selected = kind == option, onClick = { kindName = option.name },
-                                label = { Text(stringResource(option.label)) })
-                        }
-                    }
-                    if (kind == ActivityKind.ALL && summary.unknownMillis > 0) Text(stringResource(R.string.activity_unknown_hint),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                item {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ListeningPeriod.entries.forEach { option ->
-                            FilterChip(selected = period == option, onClick = { periodName = option.name },
-                                label = { Text(stringResource(when (option) {
-                                    ListeningPeriod.WEEK -> R.string.statistics_period_week
-                                    ListeningPeriod.MONTH -> R.string.statistics_period_month
-                                    ListeningPeriod.YEAR -> R.string.statistics_period_year
-                                    ListeningPeriod.ALL -> R.string.statistics_period_all
-                                })) })
-                        }
-                    }
-                    val locale = LocalConfiguration.current.locales[0]
-                    val rangeLabel = when (period) {
-                        ListeningPeriod.YEAR -> stringResource(R.string.statistics_year_recap, anchor.year)
-                        ListeningPeriod.MONTH -> anchor.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale))
-                        else -> "${recap.range.start.format(DateTimeFormatter.ofPattern("d.M.yyyy", locale))} – ${recap.range.end.format(DateTimeFormatter.ofPattern("d.M.yyyy", locale))}"
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (period != ListeningPeriod.ALL) IconButton(onClick = {
-                            anchorText = shiftPeriod(anchor, period, -1).toString()
-                        }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.statistics_previous_period)) }
-                        Text(rangeLabel, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        if (period != ListeningPeriod.ALL) IconButton(onClick = {
-                            anchorText = minOf(shiftPeriod(anchor, period, 1), today).toString()
-                        }, enabled = shiftPeriod(recap.range.start, period, 1) <= today) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.statistics_next_period))
-                        }
-                    }
+                item(key = "filters") {
+                    StatisticsFilters(period, recap.range, kind,
+                        canGoForward = shiftPeriod(recap.range.start, period, 1) <= today,
+                        onShift = { amount -> anchorText = minOf(shiftPeriod(anchor, period, amount), today).toString() },
+                        onPeriod = { periodName = it.name },
+                        onKind = { kindName = it.name })
                 }
                 item {
                     Card(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape,
@@ -151,71 +119,26 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
                                 style = MaterialTheme.typography.labelLarge)
                             Text(listeningTimeLabel(recap.total), style = MaterialTheme.typography.headlineLarge)
                             HorizontalDivider()
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatisticNumber(stringResource(R.string.statistics_active_days), recap.activeDays.toString(), Modifier.weight(1f))
-                                val titleCount = if (recap.unassignedBookTime > 0) {
-                                    if (recap.books.isEmpty()) "—" else stringResource(R.string.statistics_minimum_count, recap.books.size)
-                                } else recap.books.size.toString()
-                                StatisticNumber(stringResource(R.string.statistics_heard_books), titleCount, Modifier.weight(1f))
-                                StatisticNumber(stringResource(R.string.activity_per_active_day),
-                                    listeningTimeLabel(recap.activeDayAverage), Modifier.weight(1.3f))
-                            }
+                            val titleCount = if (recap.unassignedBookTime > 0) {
+                                if (recap.books.isEmpty()) "—" else stringResource(R.string.statistics_minimum_count, recap.books.size)
+                            } else recap.books.size.toString()
+                            StatisticNumbers(listOf(
+                                stringResource(R.string.statistics_active_days) to recap.activeDays.toString(),
+                                stringResource(R.string.statistics_heard_books) to titleCount,
+                                stringResource(R.string.activity_per_active_day) to listeningTimeLabel(recap.activeDayAverage)
+                            ))
                         }
                     }
+                }
+                if (kind == ActivityKind.ALL && summary.unknownMillis > 0) item {
+                    Text(stringResource(R.string.activity_unknown_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 item {
                     ListeningChart(recap.bars, period, today, recap.yearlyBars, openPeriod = if (period in listOf(ListeningPeriod.ALL, ListeningPeriod.YEAR)) { date ->
                         anchorText = date.toString()
                         periodName = (if (period == ListeningPeriod.ALL && recap.yearlyBars) ListeningPeriod.YEAR else ListeningPeriod.MONTH).name
                     } else null)
-                }
-                item {
-                    OutlinedCard(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.activity_account_totals), style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { heading() })
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                syncInfo?.completedBooks?.let {
-                                    StatisticNumber(stringResource(R.string.activity_finished), it.toString(), Modifier.weight(1f))
-                                }
-                                StatisticNumber(stringResource(R.string.activity_current_streak), summary.currentStreak.toString(), Modifier.weight(1f))
-                                StatisticNumber(stringResource(R.string.activity_record_streak), summary.bestStreak.toString(), Modifier.weight(1f))
-                            }
-                            val info = syncInfo
-                            if (info?.error != null || (info?.pending ?: 0) > 0 || syncDetails) {
-                                val message = when {
-                                    syncing -> R.string.statistics_syncing
-                                    info?.error == "sign_in" -> R.string.statistics_sync_sign_in
-                                    info?.error == "unsupported" -> R.string.statistics_sync_unsupported
-                                    info?.error != null -> R.string.statistics_sync_offline
-                                    (info?.pending ?: 0) > 0 -> R.string.statistics_sync_collected
-                                    (info?.lastSync ?: 0) > 0 -> R.string.statistics_sync_done
-                                    else -> R.string.statistics_sync_pending
-                                }
-                                Text(stringResource(message), style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                            }
-                            if (syncDetails) {
-                                val locale = LocalConfiguration.current.locales[0]
-                                val stamp = info?.lastSync?.takeIf { it > 0 }?.let {
-                                    Instant.ofEpochMilli(it).atZone(statisticsZone(info.timezone))
-                                        .format(DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withLocale(locale))
-                                }
-                                Text(listOfNotNull(profile?.label, info?.timezone, stamp).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.statistics_streak_hint), style = MaterialTheme.typography.bodySmall)
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TextButton(onClick = { syncDetails = !syncDetails }) {
-                                    Text(stringResource(if (syncDetails) R.string.activity_hide_sync else R.string.activity_show_sync))
-                                }
-                                if (syncDetails || info?.error != null || (info?.pending ?: 0) > 0)
-                                    TextButton(onClick = { scope.launch { synchronize() } }, enabled = !syncing) {
-                                        Text(stringResource(R.string.statistics_sync_now))
-                                    }
-                            }
-                        }
-                    }
                 }
                 if (period == ListeningPeriod.YEAR) item { ActivityCalendar(anchor.year, today, summary.history) }
                 recap.peak?.let { peak -> item {
@@ -305,6 +228,54 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
                         }
                     }
                 }
+                item(key = "account") {
+                    OutlinedCard(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.activity_account_totals), style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() })
+                            StatisticNumbers(listOfNotNull(
+                                syncInfo?.completedBooks?.let {
+                                    stringResource(R.string.activity_finished) to it.toString()
+                                },
+                                stringResource(R.string.activity_current_streak) to summary.currentStreak.toString(),
+                                stringResource(R.string.activity_record_streak) to summary.bestStreak.toString()
+                            ))
+                            val info = syncInfo
+                            if (info?.error != null || (info?.pending ?: 0) > 0 || syncDetails) {
+                                val message = when {
+                                    syncing -> R.string.statistics_syncing
+                                    info?.error == "sign_in" -> R.string.statistics_sync_sign_in
+                                    info?.error == "unsupported" -> R.string.statistics_sync_unsupported
+                                    info?.error != null -> R.string.statistics_sync_offline
+                                    (info?.pending ?: 0) > 0 -> R.string.statistics_sync_collected
+                                    (info?.lastSync ?: 0) > 0 -> R.string.statistics_sync_done
+                                    else -> R.string.statistics_sync_pending
+                                }
+                                Text(stringResource(message), style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            }
+                            if (syncDetails) {
+                                val locale = LocalConfiguration.current.locales[0]
+                                val stamp = info?.lastSync?.takeIf { it > 0 }?.let {
+                                    Instant.ofEpochMilli(it).atZone(statisticsZone(info.timezone))
+                                        .format(DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withLocale(locale))
+                                }
+                                Text(listOfNotNull(profile?.label, info?.timezone, stamp).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.statistics_streak_hint), style = MaterialTheme.typography.bodySmall)
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(onClick = { syncDetails = !syncDetails }) {
+                                    Text(stringResource(if (syncDetails) R.string.activity_hide_sync else R.string.activity_show_sync))
+                                }
+                                if (syncDetails || info?.error != null || (info?.pending ?: 0) > 0)
+                                    TextButton(onClick = { scope.launch { synchronize() } }, enabled = !syncing) {
+                                        Text(stringResource(R.string.statistics_sync_now))
+                                    }
+                            }
+                        }
+                    }
+                }
             }
             }
         }
@@ -324,10 +295,11 @@ private fun ActivityCalendar(year: Int, today: LocalDate, history: List<Listenin
     OutlinedCard(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(description, style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()).semantics { contentDescription = description },
-                horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth().semantics { contentDescription = description },
+                horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                 repeat(fullWeeks.coerceIn(0,54)) { week ->
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         repeat(7) { weekday ->
                             val date = firstMonday.plusDays((week * 7 + weekday).toLong())
                             val value = activity[date] ?: 0L
@@ -336,7 +308,8 @@ private fun ActivityCalendar(year: Int, today: LocalDate, history: List<Listenin
                                 value <= 0 -> MaterialTheme.colorScheme.surfaceVariant
                                 else -> MaterialTheme.colorScheme.primary.copy(alpha = .28f + .72f * (value.toFloat() / peak))
                             }
-                            Spacer(Modifier.size(7.dp).background(color, RoundedCornerShape(1.dp)))
+                            Spacer(Modifier.widthIn(max = 8.dp).fillMaxWidth().aspectRatio(1f)
+                                .background(color, RoundedCornerShape(1.dp)))
                         }
                     }
                 }
@@ -347,54 +320,97 @@ private fun ActivityCalendar(year: Int, today: LocalDate, history: List<Listenin
 
 @Composable
 private fun ListeningChart(bars: List<ListeningBar>, period: ListeningPeriod, today: LocalDate, yearly: Boolean, openPeriod: ((LocalDate) -> Unit)?) {
-    var selected by remember(period, bars.map { it.start }) { mutableIntStateOf(-1) }
+    var selected by rememberSaveable(period, bars.firstOrNull()?.start, bars.lastOrNull()?.end) { mutableIntStateOf(-1) }
     val locale = LocalConfiguration.current.locales[0]
-    val shortDate = remember(locale) { DateTimeFormatter.ofPattern("d.M.", locale) }
-    val barDate = remember(locale, period, yearly) { DateTimeFormatter.ofPattern(when (period) {
-        ListeningPeriod.WEEK -> "EE"
+    val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale) }
+    val axisFormat = remember(locale, period, yearly) { DateTimeFormatter.ofPattern(when (period) {
+        ListeningPeriod.WEEK -> "EEE"
         ListeningPeriod.MONTH -> "d"
-        ListeningPeriod.YEAR -> "MMM"
-        ListeningPeriod.ALL -> if (yearly) "yyyy" else "MMM yy"
+        ListeningPeriod.YEAR -> "LLL"
+        ListeningPeriod.ALL -> if (yearly) "yyyy" else "LLL yy"
     }, locale) }
-    val peak = bars.maxOfOrNull { it.millis } ?: 0
+    val peak = bars.maxOfOrNull { it.millis } ?: 0L
     OutlinedCard(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.statistics_chart), style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() })
-            Text(listeningTimeLabel(peak), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (peak == 0L) {
+                Text(stringResource(R.string.statistics_chart_empty), style = MaterialTheme.typography.bodySmall)
+                return@Column
+            }
+            Text(listeningTimeLabel(peak), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val axisStyle = MaterialTheme.typography.labelSmall
+            val measurer = rememberTextMeasurer()
+            val labels = remember(bars, axisFormat) { bars.map { it.start.format(axisFormat) } }
+            val labelSizes = remember(measurer, labels, axisStyle) { labels.map { measurer.measure(it, style = axisStyle).size } }
+            val dates = remember(bars, dateFormat) { bars.map {
+                if (it.start == it.end) it.start.format(dateFormat)
+                else "${it.start.format(dateFormat)} – ${it.end.format(dateFormat)}"
+            } }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val barWidth = maxOf(48.dp, (maxWidth - 4.dp * (bars.size - 1).coerceAtLeast(0)) / bars.size.coerceAtLeast(1))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                bars.forEachIndexed { index, bar ->
-                    val dateLabel = "${bar.start.format(shortDate)}–${bar.end.format(shortDate)}"
-                    val duration = listeningTimeLabel(bar.millis)
-                    Column(Modifier.width(barWidth)
-                        .background(if (selected == index) MaterialTheme.colorScheme.primaryContainer
-                            else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(8.dp))
-                        .selectable(selected = selected == index, onClick = { selected = index })
-                        .semantics { contentDescription = "$dateLabel: $duration" },
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().height(128.dp), contentAlignment = Alignment.BottomCenter) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            if (bar.millis > 0) Box(Modifier.fillMaxWidth(.55f)
-                                .height((128f * bar.millis / peak.coerceAtLeast(1)).dp.coerceAtLeast(2.dp))
-                                .background(if (selected == index) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                    RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)))
+                val density = LocalDensity.current
+                val span = maxWidth
+                val widthPerBar = span / bars.size
+                val widestLabel = with(density) { labelSizes.maxOf { it.width }.toDp() }
+                val stride = kotlin.math.ceil((widestLabel + 6.dp) / widthPerBar).toInt().coerceAtLeast(1)
+                val chartHeight = 120.dp
+                Column(Modifier.fillMaxWidth()) {
+                    Box(Modifier.fillMaxWidth().height(chartHeight)) {
+                        HorizontalDivider(Modifier.align(Alignment.TopCenter), color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+                        HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.Bottom) {
+                            bars.forEachIndexed { index, bar ->
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.BottomCenter) {
+                                    if (bar.millis > 0) {
+                                        Spacer(Modifier.width((widthPerBar * .65f).coerceAtMost(36.dp))
+                                            .height((chartHeight * (bar.millis.toDouble() / peak).toFloat()).coerceAtLeast(2.dp))
+                                            .background(if (index == selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                                RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
+                                    }
+                                }
+                            }
                         }
-                        Text(bar.start.format(barDate),
-                            style = MaterialTheme.typography.labelSmall,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                    val labelHeight = with(density) { labelSizes.maxOf { it.height }.toDp() }
+                    Box(Modifier.fillMaxWidth().padding(top = 5.dp).height(labelHeight).clearAndSetSemantics {}) {
+                        labels.forEachIndexed { index, label ->
+                            val last = labels.lastIndex
+                            if (index == last || index % stride == 0 && (index == 0 || last - index >= stride)) {
+                                val labelWidth = with(density) { labelSizes[index].width.toDp() }
+                                val x = (widthPerBar * (index + .5f) - labelWidth / 2)
+                                    .coerceIn(0.dp, (span - labelWidth).coerceAtLeast(0.dp))
+                                Text(label, Modifier.offset(x = x), style = axisStyle, maxLines = 1, softWrap = false,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                // The full height, including empty bars and date labels, is tappable.
+                Row(Modifier.matchParentSize()) {
+                    bars.forEachIndexed { index, bar ->
+                        val description = "${dates[index]}, ${listeningTimeLabel(bar.millis)}"
+                        Box(Modifier.weight(1f).fillMaxHeight()
+                            .then(if (index == selected) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .10f),
+                                RoundedCornerShape(4.dp)) else Modifier)
+                            .selectable(selected = selected == index, role = Role.RadioButton, onClick = { selected = index })
+                            .semantics { contentDescription = description })
                     }
                 }
             }
-            }
-            if (peak == 0L) Text(stringResource(R.string.statistics_chart_empty), style = MaterialTheme.typography.bodySmall)
-            else if (selected in bars.indices) {
+            if (selected in bars.indices) {
                 val bar = bars[selected]
-                Text("${bar.start.format(shortDate)}${if (bar.start != bar.end) " – ${bar.end.format(shortDate)}" else ""}: ${listeningTimeLabel(bar.millis)}",
-                    style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { selected-- }, enabled = selected > 0) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.statistics_previous_bar))
+                    }
+                    Text("${dates[selected]} · ${listeningTimeLabel(bar.millis)}",
+                        Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    IconButton(onClick = { selected++ }, enabled = selected < bars.lastIndex) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.statistics_next_bar))
+                    }
+                }
                 if (openPeriod != null && bar.start <= today) TextButton(onClick = { openPeriod(bar.start) }) {
                     Text(stringResource(R.string.statistics_open_period))
                 }
@@ -404,10 +420,30 @@ private fun ListeningChart(bars: List<ListeningBar>, period: ListeningPeriod, to
 }
 
 @Composable
-private fun StatisticNumber(label: String, value: String, modifier: Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(value, style = MaterialTheme.typography.titleLarge)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun StatisticNumbers(metrics: List<Pair<String, String>>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 88.dp * metrics.size * LocalDensity.current.fontScale
+        if (compact) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                metrics.forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(value, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                metrics.forEach { (label, value) ->
+                    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(value, style = MaterialTheme.typography.titleLarge)
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
     }
 }
 

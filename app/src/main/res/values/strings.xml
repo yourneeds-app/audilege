@@ -146,7 +146,9 @@
     <string name="statistics_minutes">%1$d m</string>
     <string name="statistics_hours_minutes">%1$d h %2$d m</string>
     <string name="statistics_chart">Your activity</string>
-    <string name="statistics_chart_empty">Server activity will appear here after syncing.</string>
+    <string name="statistics_chart_empty">No activity recorded for this selection.</string>
+    <string name="statistics_previous_bar">Previous chart value</string>
+    <string name="statistics_next_bar">Next chart value</string>
     <string name="statistics_chart_hint">Tap a bar to see its time.</string>
     <string name="license_sender">AirPlay sender · Apache 2.0</string>
     <string name="license_sender_notices">AirPlay sender · notices</string>
