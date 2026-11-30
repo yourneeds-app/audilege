@@ -1,10 +1,21 @@
 <resources>
     <string name="activity_all">Alle Aktivitäten</string>
     <string name="activity_read">Lesen</string>
-    <string name="activity_listen">Hörbücher</string>
+    <string name="activity_listen">Hören</string>
     <string name="activity_tts">Vorlesen</string>
     <string name="activity_account_required">Wähle ein Serverprofil, um deine Statistiken abzugleichen.</string>
     <string name="activity_timezone">Kontozeitzone: %1$s</string>
     <string name="activity_completed_total">Abgeschlossene Bücher insgesamt: %1$d</string>
     <string name="activity_unknown_hint">Einige Serversitzungen haben keine bekannte Aktivitätsart. Sie zählen nur unter Alle Aktivitäten.</string>
+    <string name="activity_per_active_day">Ø je aktivem Tag</string>
+    <string name="activity_account_totals">Dein Konto · Gesamt</string>
+    <string name="activity_finished">Abgeschlossene Titel</string>
+    <string name="activity_current_streak">Streak in Tagen</string>
+    <string name="activity_record_streak">Rekord in Tagen</string>
+    <string name="activity_hide_sync">Kontodetails ausblenden</string>
+    <string name="activity_show_sync">Kontodetails</string>
+    <string name="activity_title_days">Aktive Tage: %1$d · Stärkste Tage</string>
+    <string name="activity_no_title_dates">Für diesen Titel liegen keine einzelnen Tage vor.</string>
+    <string name="activity_expand_title">Titelstatistik öffnen</string>
+    <string name="activity_collapse_title">Titelstatistik schließen</string>
 </resources>

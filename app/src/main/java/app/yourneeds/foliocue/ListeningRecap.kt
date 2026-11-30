@@ -8,9 +8,9 @@ internal enum class ListeningPeriod { WEEK, MONTH, YEAR, ALL }
 internal data class ListeningRange(val start: LocalDate, val end: LocalDate)
 internal data class AuthorListening(val name: String, val millis: Long)
 internal data class ListeningRecap(
-    val range: ListeningRange, val total: Long, val activeDays: Int, val average: Long,
+    val range: ListeningRange, val total: Long, val activeDays: Int, val activeDayAverage: Long,
     val bestStreak: Int, val bars: List<ListeningBar>, val books: List<BookListening>,
-    val authors: List<AuthorListening>, val peak: ListeningBar?, val unassignedBookTime: Long,
+    val authors: List<AuthorListening>, val peak: ListeningBar?, val unassignedBookTime: Long, val yearlyBars: Boolean,
 )
 
 internal fun listeningRange(period: ListeningPeriod, anchor: LocalDate, first: LocalDate): ListeningRange = when (period) {
@@ -60,18 +60,18 @@ internal fun listeningRecap(summary: ListeningSummary, period: ListeningPeriod, 
         cursor = next
     }
     val books = summary.books.mapNotNull { book ->
-        val dated = book.days.filterKeys {
+        val bookDays = book.days.filterKeys {
             it >= range.start && it <= minOf(range.end, today)
-        }.values.sum()
-        val millis = dated + if (period == ListeningPeriod.ALL)
+        }.filterValues { it > 0 }
+        val millis = bookDays.values.sum() + if (period == ListeningPeriod.ALL)
             (book.millis - book.days.values.sum()).coerceAtLeast(0) else 0
-        book.copy(millis = millis).takeIf { millis > 0 }
+        book.copy(millis = millis, days = bookDays).takeIf { millis > 0 }
     }.sortedWith(compareByDescending<BookListening> { it.millis }.thenBy { it.title }.thenBy { it.key })
     // Preserve the server's author label; do not guess how multi-author names should be split.
     val authors = books.filter { it.author.isNotBlank() }.groupBy { it.author }.map { (name, titles) ->
         AuthorListening(name, titles.sumOf { it.millis })
     }.sortedWith(compareByDescending<AuthorListening> { it.millis }.thenBy { it.name })
-    val elapsedDays = java.time.temporal.ChronoUnit.DAYS.between(range.start, minOf(range.end, today)) + 1
-    return ListeningRecap(range, total, active.size, total / elapsedDays.coerceAtLeast(1), best, bars, books, authors,
-        bars.filter { it.millis > 0 }.maxByOrNull { it.millis }, (total - books.sumOf { it.millis }).coerceAtLeast(0))
+    val activeDayAverage = if (active.isEmpty()) 0L else active.sumOf { byDate.getValue(it) } / active.size
+    return ListeningRecap(range, total, active.size, activeDayAverage, best, bars, books, authors,
+        bars.filter { it.millis > 0 }.maxByOrNull { it.millis }, (total - books.sumOf { it.millis }).coerceAtLeast(0), yearlyBars)
 }

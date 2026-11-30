@@ -1,10 +1,21 @@
 <resources>
     <string name="activity_all">All activity</string>
     <string name="activity_read">Reading</string>
-    <string name="activity_listen">Audiobooks</string>
+    <string name="activity_listen">Listening</string>
     <string name="activity_tts">Read aloud</string>
     <string name="activity_account_required">Choose a server profile to sync your statistics.</string>
     <string name="activity_timezone">Account time zone: %1$s</string>
     <string name="activity_completed_total">Completed books, all time: %1$d</string>
     <string name="activity_unknown_hint">Some server sessions have no recognized activity type. They count under All activity only.</string>
+    <string name="activity_per_active_day">Avg. per active day</string>
+    <string name="activity_account_totals">Your account · All time</string>
+    <string name="activity_finished">Finished titles</string>
+    <string name="activity_current_streak">Current streak (days)</string>
+    <string name="activity_record_streak">Best streak (days)</string>
+    <string name="activity_hide_sync">Hide account details</string>
+    <string name="activity_show_sync">Account details</string>
+    <string name="activity_title_days">Active days: %1$d · Most active days</string>
+    <string name="activity_no_title_dates">Day-by-day activity is unavailable for this title.</string>
+    <string name="activity_expand_title">Expand title statistics</string>
+    <string name="activity_collapse_title">Collapse title statistics</string>
 </resources>
