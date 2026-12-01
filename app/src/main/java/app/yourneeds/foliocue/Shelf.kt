@@ -26,6 +26,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -56,6 +57,42 @@ internal data class ShelfItem(val key: String, val title: String, val author: St
 internal data class QueueTitle(val id: Long, val title: String)
 
 internal enum class ShelfStatus { All, Started, Finished }
+
+@Composable
+private fun <T> ShelfFilterRows(options: List<Pair<T, Int>>, selected: T, select: (T) -> Unit) {
+    val labels = options.map { stringResource(it.second) }
+    val style = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    val widest = remember(labels, style, measurer) {
+        labels.maxOf { measurer.measure(it, style, softWrap = false).size.width }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 8.dp
+        val inset = 4.dp
+        val minimum = with(LocalDensity.current) { maxOf(98.dp * fontScale, widest.toDp() + inset * 2) }
+        val columns = ((maxWidth + gap) / (minimum + gap)).toInt().coerceAtLeast(1)
+        val perRow = when {
+            options.size <= columns -> options.size
+            columns >= 3 && options.size in 5..6 -> 3
+            options.size == 3 -> 1
+            else -> minOf(2, columns)
+        }
+        Column {
+            options.indices.chunked(perRow).forEach { row ->
+                val cellWidth = (this@BoxWithConstraints.maxWidth - gap * (row.size - 1)) / row.size
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { index ->
+                        val value = options[index].first
+                        FilterChip(selected == value, { select(value) }, {
+                            Text(labels[index], Modifier.requiredWidth((cellWidth - inset * 2).coerceAtLeast(1.dp)),
+                                style = style, textAlign = TextAlign.Center)
+                        }, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
 
 internal fun readAlongShelfMode(category: String, filter: String): Mode? =
     if (category != "audilege") null else when (filter) {
@@ -293,36 +330,12 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                         "podcast" to R.string.shelf_podcasts, "series" to R.string.home_series).filter { (value, _) ->
                         value.isEmpty() || value == category || (value == "series" && series.isNotEmpty()) || items.any { it.matchesCategory(value) }
                     }
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val minWidth = 98.dp * LocalDensity.current.fontScale
-                        val columns = ((maxWidth + 8.dp) / (minWidth + 8.dp)).toInt().coerceAtLeast(1)
-                        val rowSize = when {
-                            categories.size <= columns -> categories.size
-                            columns >= 3 && categories.size in 5..6 -> 3
-                            columns >= 2 -> 2
-                            else -> 1
-                        }
-                        Column {
-                            categories.chunked(rowSize).forEach { row ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    row.forEach { (value, label) ->
-                                        FilterChip(category == value, { setCategory(value) },
-                                            { Text(stringResource(label), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
-                                            modifier = Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    ShelfFilterRows(categories, category, setCategory)
                 }
                 if (tab == ShelfTab.Library && !seriesView) item(span = { GridItemSpan(maxLineSpan) }) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(ShelfStatus.All to R.string.shelf_all_status,
-                            ShelfStatus.Started to R.string.shelf_started,
-                            ShelfStatus.Finished to R.string.shelf_finished).forEach { (value, label) ->
-                            FilterChip(status == value, { setStatus(value) }, { Text(stringResource(label)) })
-                        }
-                    }
+                    ShelfFilterRows(listOf(ShelfStatus.All to R.string.shelf_all_status,
+                        ShelfStatus.Started to R.string.shelf_started,
+                        ShelfStatus.Finished to R.string.shelf_finished), status, setStatus)
                 }
                 if (facetAuthor.isNotEmpty() || facetSeries.isNotEmpty() || facetNarrator.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     InputChip(true, clearFacet, { Text(facetSeries.ifEmpty { facetAuthor.ifEmpty { facetNarrator } }) },
