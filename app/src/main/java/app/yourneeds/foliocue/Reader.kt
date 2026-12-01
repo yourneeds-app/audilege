@@ -137,7 +137,7 @@ internal class ReaderPage(
 
             override fun onPageFinished(view: WebView, url: String) {
                 evaluateJavascript(context.assets.open("reader-selection.js").bufferedReader().use { it.readText() }, null)
-                evaluateJavascript("window.audilegeSelection?.paint($savedNotes)",null)
+                evaluateJavascript("window.audilegeSelection && window.audilegeSelection.paint($savedNotes)",null)
                 evaluateJavascript(context.assets.open("reader-pages.js").bufferedReader().use { it.readText() }, null)
                 evaluateJavascript(context.assets.open("reader-phrases.js").bufferedReader().use { it.readText() }, null)
                 evaluateJavascript(context.assets.open("reader-highlight.js").bufferedReader().use { it.readText() }, null)
@@ -185,7 +185,7 @@ internal class ReaderPage(
         val rows = org.json.JSONArray()
         marks.filter { it.endCfi != null }.forEach { rows.put(org.json.JSONArray(listOf(it.cfi,it.endCfi,it.quote))) }
         savedNotes = rows.toString()
-        if (initialized) evaluateJavascript("window.audilegeSelection?.paint($savedNotes)",null)
+        if (initialized) evaluateJavascript("window.audilegeSelection && window.audilegeSelection.paint($savedNotes)",null)
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -232,7 +232,7 @@ internal class ReaderPage(
         onBrowse()
         touchScrolling = true
         if (paged) {
-            evaluateJavascript("window.audilegePages?.turn($direction)") { moved ->
+            evaluateJavascript("window.audilegePages && window.audilegePages.turn($direction)") { moved ->
                 if (closed) return@evaluateJavascript
                 if (moved == "false") onTurnAtEdge(direction)
                 if (moved == "true") refreshPages(save = true)
@@ -243,7 +243,7 @@ internal class ReaderPage(
 
     private fun refreshPages(save: Boolean = false) {
         if (!paged || closed) return
-        evaluateJavascript("window.audilegePages?.state()") { raw ->
+        evaluateJavascript("window.audilegePages && window.audilegePages.state()") { raw ->
             val state = runCatching { org.json.JSONArray(raw) }.getOrNull()
             if (!closed && paged && state != null) {
                 pageIndex = state.getInt(0)
@@ -264,7 +264,7 @@ internal class ReaderPage(
         evaluateJavascript("""
             document.documentElement.style.setProperty('--audilege-width', '${width / density}px');
             document.documentElement.style.setProperty('--audilege-height', '${height / density}px');
-            window.audilegePages?.reflow();
+            if (window.audilegePages) window.audilegePages.reflow();
         """.trimIndent()) { if (initialized) refreshPages() }
         if (!restoreOnLayout) return
         restoreOnLayout = false
@@ -273,7 +273,7 @@ internal class ReaderPage(
                 if (closed) return
                 navigateToStart()
                 initialized = true
-                evaluateJavascript("window.audilegeSelection?.paint($savedNotes)", null)
+                evaluateJavascript("window.audilegeSelection && window.audilegeSelection.paint($savedNotes)", null)
                 timedIds?.let { (words, pauses) -> timedWords(words, pauses) }
                 onReadingActivity()
                 flushHighlight()
@@ -300,24 +300,32 @@ internal class ReaderPage(
         css = """
             html, body { background: $paper !important; color: $foreground !important; }
             body { padding: 12px ${style.margin}px !important; margin: 0 auto !important; max-width: 44rem; }
-            body :is(p,li,blockquote), body { line-height: ${style.lineSpacing} !important; }
-            body :is(p,span,div,section,h1,h2,h3,h4,li,blockquote) { color: inherit !important; }
+            body, body p, body li, body blockquote { line-height: ${style.lineSpacing} !important; }
+            body p, body span, body div, body section, body h1, body h2, body h3, body h4,
+            body li, body blockquote { color: inherit !important; }
             img { max-width: 100%; height: auto; }
             html[data-audilege-pages], html[data-audilege-pages] body {
                 box-sizing: border-box !important; width: var(--audilege-width, 100vw) !important;
                 height: var(--audilege-height, 100vh) !important; min-height: 0 !important;
                 max-width: none !important; max-height: none !important; margin: 0 !important;
             }
-            html[data-audilege-pages] { overflow: clip !important; padding: 0 !important; }
+            html[data-audilege-pages] { overflow: hidden !important; overflow: clip !important; padding: 0 !important; }
             html[data-audilege-pages] body {
-                --page-inset: max(${style.margin}px, calc((var(--audilege-width, 100vw) - 44rem) / 2));
+                --page-inset: ${style.margin}px;
                 padding: 12px var(--page-inset) !important;
                 column-count: 1 !important; column-fill: auto !important;
                 column-gap: calc(2 * var(--page-inset)) !important;
                 transform: translateX(var(--audilege-page-x, 0px)) !important;
                 overflow: visible !important; touch-action: pan-y;
             }
-            html[data-audilege-pages] body :is(img,svg,video) { max-height: calc(var(--audilege-height, 100vh) - 24px) !important; object-fit: contain; }
+            @supports (padding-left: max(1px, 2px)) {
+                html[data-audilege-pages] body {
+                    --page-inset: max(${style.margin}px, calc((var(--audilege-width, 100vw) - 44rem) / 2));
+                }
+            }
+            html[data-audilege-pages] img, html[data-audilege-pages] svg, html[data-audilege-pages] video {
+                max-height: calc(var(--audilege-height, 100vh) - 24px) !important; object-fit: contain;
+            }
             .foliocue-current {
                 $paint border-radius: 0.16em;
                 box-decoration-break: clone; -webkit-box-decoration-break: clone;
@@ -343,12 +351,14 @@ internal class ReaderPage(
                     document.head.appendChild(style);
                 }
                 const pages = window.audilegePages;
-                const wasPaged = pages?.active();
-                if (wasPaged || $paged) pages?.beforeStyle();
+                const wasPaged = pages && pages.active();
+                if (pages && (wasPaged || $paged)) pages.beforeStyle();
                 style.textContent = ${JSONObject.quote(css)};
-                document.documentElement.toggleAttribute('data-audilege-pages', $paged);
-                if ($paged) pages?.reflow();
-                else if (wasPaged) pages.restoreScroll();
+                if (pages) {
+                    pages.setPaged($paged);
+                    if ($paged) pages.reflow();
+                    else if (wasPaged) pages.restoreScroll();
+                }
             })()
         """.trimIndent()) { refreshPages() }
     }
@@ -365,7 +375,7 @@ internal class ReaderPage(
                 previousScroll < 0 -> -(previousScroll + 1)
                 else -> previousScroll / height.coerceAtLeast(1)
             }
-            evaluateJavascript("window.audilegePages?.show($page)") { refreshPages() }
+            evaluateJavascript("window.audilegePages && window.audilegePages.show($page)") { refreshPages() }
         } else scrollTo(0, previousScroll.coerceAtLeast(0))
     }
 
@@ -426,12 +436,12 @@ internal class ReaderPage(
                 const left = Math.max(5, ($paged ? 0 : content.left) + parseFloat(getComputedStyle(document.body).paddingLeft || '0') + 6);
                 for (let y = 20; !marker && !range && y < Math.min(innerHeight, 180); y += 9) {
                     for (const x of [left, left + 40, left + 100, innerWidth / 2]) {
-                        const point = document.caretRangeFromPoint?.(Math.min(x, innerWidth-2), y);
-                        if (point?.startContainer.nodeType === 3 && point.startContainer.textContent.trim() &&
+                        const point = document.caretRangeFromPoint && document.caretRangeFromPoint(Math.min(x, innerWidth-2), y);
+                        if (point && point.startContainer.nodeType === 3 && point.startContainer.textContent.trim() &&
                             Math.abs(point.getBoundingClientRect().top - y) < 36) {range = point; break;}
                     }
                 }
-                let node = marker || range?.startContainer ||
+                let node = marker || (range && range.startContainer) ||
                     document.elementFromPoint(Math.max(5, content.left + 30), 25);
                 if (!node || !document.body.contains(node)) return null;
                 const el = node.nodeType === 3 ? node.parentElement : node;
@@ -442,7 +452,7 @@ internal class ReaderPage(
                     const parent = node.parentNode;
                     if (!parent) return null;
                     let elements = 0;
-                    let offset = range?.startOffset || 0;
+                    const offset = range ? range.startOffset : 0;
                     let text = 0;
                     for (const sibling of parent.childNodes) {
                         if (sibling === node) break;
@@ -454,7 +464,7 @@ internal class ReaderPage(
                     node = parent;
                 }
                 const limit = Math.max(1, document.documentElement.scrollHeight);
-                const pages = $paged && window.audilegePages.state();
+                const pages = $paged && window.audilegePages && window.audilegePages.state();
                 const atEnd = $countEnd && (pages ? pages[0] + 1 >= pages[1] : scrollY + innerHeight >= limit - 2);
                 return {cfi: steps.join(''), fraction: atEnd ? 1 : pages ? pages[0] / pages[1] : (scrollY + 25) / limit, snippet};
             })()
@@ -469,13 +479,14 @@ internal class ReaderPage(
 
     fun jump(id: String) {
         val target = "document.getElementById(${JSONObject.quote(id)})"
-        evaluateJavascript(if (paged) "window.audilegePages?.reveal($target)" else "$target?.scrollIntoView()") { refreshPages() }
+        evaluateJavascript(if (paged) "window.audilegePages && window.audilegePages.reveal($target)"
+            else "(() => { const element = $target; if (element) element.scrollIntoView(); })()") { refreshPages() }
     }
 
     fun timedWords(encodedIds: String, encodedPauses: String) {
         timedIds = encodedIds to encodedPauses
         if (!closed && initialized) {
-            evaluateJavascript("window.audilegeTimedWords?.($encodedIds, $encodedPauses)", null)
+            evaluateJavascript("window.audilegeTimedWords && window.audilegeTimedWords($encodedIds, $encodedPauses)", null)
             submittedMark = null
             flushHighlight()
         }
@@ -491,7 +502,7 @@ internal class ReaderPage(
         submittedMark = currentMark
         markInFlight = true
         val target = currentMark.anchor?.let(JSONObject::quote) ?: "null"
-        evaluateJavascript("window.audilegeHighlight?.($target, ${JSONObject.quote(currentMark.unit.wire)}, $followAudio)") {
+        evaluateJavascript("window.audilegeHighlight && window.audilegeHighlight($target, ${JSONObject.quote(currentMark.unit.wire)}, $followAudio)") {
             markInFlight = false
             flushHighlight()
         }

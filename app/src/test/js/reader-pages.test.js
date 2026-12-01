@@ -11,13 +11,15 @@ for (const width of [360, 640]) {
         let shift = 0;
         const body = {
             offsetWidth: width,
-            scrollWidth: width * 11,
+            // In a quirks-mode EPUB the body reports only the unshifted remainder.
+            get scrollWidth() { return Math.max(width, width * 10 + 64 + shift); },
             style: { setProperty: (_, value) => { shift = parseFloat(value); } },
         };
         const window = { visualViewport: { width, height: 360 }, scrollTo() {}, addEventListener() {} };
         const document = {
             body,
             documentElement: { clientWidth: width * 4, hasAttribute: () => true },
+            addEventListener() {},
             caretRangeFromPoint: () => null,
             elementFromPoint: () => null,
         };
@@ -26,10 +28,12 @@ for (const width of [360, 640]) {
             Node: { TEXT_NODE: 3 },
         });
         const pages = window.audilegePages;
+        pages.reflow();
         assert.equal(pages.state()[1], 11);
         for (let page = 1; page <= 10; page++) {
             assert.equal(pages.turn(1), true);
             assert.equal(shift, -page * width);
+            assert.equal(pages.state()[1], 11);
         }
         assert.equal(pages.turn(1), false);
         assert.equal(pages.turn(-1), true);

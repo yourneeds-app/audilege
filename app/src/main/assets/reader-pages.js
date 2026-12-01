@@ -2,24 +2,27 @@
 (() => {
     if (window.audilegePages) return;
     let index = 0;
+    let pageCount = 1;
     let anchor = null;
+    let viewportTag = null;
+    let originalViewport = null;
+    let addedViewport = false;
     const active = () => document.documentElement.hasAttribute('data-audilege-pages');
     const stride = () => Math.max(1, document.body.offsetWidth);
-    const count = () => Math.max(1, Math.round(document.body.scrollWidth / stride()));
     const firstText = () => {
         const viewport = window.visualViewport;
-        const height = viewport?.height || innerHeight;
+        const height = viewport ? viewport.height : innerHeight;
         const x = parseFloat(getComputedStyle(document.body).paddingLeft) + 2;
         for (let y = 12; y < height; y += 8) {
             const range = document.caretRangeFromPoint(x, y);
-            if (range?.startContainer.nodeType === Node.TEXT_NODE &&
+            if (range && range.startContainer.nodeType === Node.TEXT_NODE &&
                 Math.abs(range.getBoundingClientRect().top - y) < 24) return range;
         }
-        const element = document.elementFromPoint((viewport?.width || innerWidth) / 2, height / 2);
+        const element = document.elementFromPoint((viewport ? viewport.width : innerWidth) / 2, height / 2);
         return element && element !== document.body && document.body.contains(element) ? element : null;
     };
     function show(page) {
-        index = Math.max(0, Math.min(count() - 1, page));
+        index = Math.max(0, Math.min(pageCount - 1, page));
         document.body.style.setProperty('--audilege-page-x', (-index * stride()) + 'px');
         window.scrollTo(0, 0);
         anchor = firstText();
@@ -31,28 +34,57 @@
     }
     function reflow() {
         if (!active()) return;
-        // Reset the translation before measuring a range after a viewport width change.
+        // In quirks mode scrollWidth shrinks as the body is translated to later columns.
+        // Measure the whole chapter at its origin, then keep the result while turning.
         const previous = index;
         index = 0;
         document.body.style.setProperty('--audilege-page-x', '0px');
-        if ((anchor?.startContainer || anchor)?.isConnected) reveal(anchor);
+        pageCount = Math.max(1, Math.ceil((document.body.scrollWidth - 1) / stride()));
+        const node = anchor && (anchor.startContainer || anchor);
+        if (node && node.isConnected) reveal(anchor);
         else show(previous);
     }
+    function setPaged(enabled) {
+        if (enabled && !viewportTag) {
+            viewportTag = document.querySelector('meta[name="viewport" i]');
+            addedViewport = !viewportTag;
+            if (addedViewport) {
+                viewportTag = document.createElement('meta');
+                viewportTag.name = 'viewport';
+            }
+            originalViewport = viewportTag.getAttribute('content');
+            viewportTag.content = 'width=device-width, initial-scale=1, maximum-scale=1';
+            if (addedViewport) document.head.appendChild(viewportTag);
+        } else if (!enabled && viewportTag) {
+            if (addedViewport) viewportTag.remove();
+            else if (originalViewport === null) viewportTag.removeAttribute('content');
+            else viewportTag.content = originalViewport;
+            viewportTag = null;
+        }
+        if (enabled) document.documentElement.setAttribute('data-audilege-pages', '');
+        else document.documentElement.removeAttribute('data-audilege-pages');
+    }
     window.audilegePages = {
-        active, show, reveal, reflow,
+        active, setPaged, show, reveal, reflow,
         beforeStyle() { anchor = firstText() || anchor; },
         restoreScroll() {
             if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - 12);
             index = 0;
         },
-        state: () => [index, count()],
+        state: () => [index, pageCount],
         turn(direction) {
             const next = index + direction;
-            if (next < 0 || next >= count()) return false;
+            if (next < 0 || next >= pageCount) return false;
             show(next);
             return true;
         }
     };
     // ReaderPage reflows after supplying the measured WebView width and height together.
-    document.fonts?.addEventListener('loadingdone', reflow);
+    if (document.fonts) document.fonts.addEventListener('loadingdone', reflow);
+    let pendingImageLayout = false;
+    document.addEventListener('load', event => {
+        if (event.target.tagName !== 'IMG' || !active() || pendingImageLayout) return;
+        pendingImageLayout = true;
+        requestAnimationFrame(() => { pendingImageLayout = false; reflow(); });
+    }, true);
 })();
