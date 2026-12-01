@@ -18,7 +18,7 @@ internal data class OrbitBook(
     val series: String = "", val narrator: String = "", val pages: Int? = null,
     val hasAudiobookCover: Boolean? = null, val podcast: Boolean = false, val coverRevision: String = "",
     val title: String = "", val category: String = "", val readAlongBookId: Long? = null, val primaryFileId: Long? = null,
-    val podcastCover: PodcastCover? = null,
+    val podcastCover: PodcastCover? = null, val hasPodcastGuide: Boolean = false,
 ) {
     val audioOnly get() = category == "audio" || category == "podcast" || podcast
 }
@@ -42,10 +42,10 @@ internal class OrbitCatalog(
     private val sessionLock = synchronized(sessionLocks) {
         sessionLocks.getOrPut("$api:${profile.id}:${profile.user}") { Any() }
     }
-    @Volatile var supportsSharedQueue = false
-        private set
-    @Volatile var supportsSharedBookmarks = false
-        private set
+    @Volatile var features: CatalogFeatures? = null
+    val supportsSharedQueue get() = features?.queue == true
+    val supportsSharedBookmarks get() = features?.bookmarks == true
+    val supportsSharedAnnotations get() = features?.annotations == true
     @Volatile private var groupedProgress: Boolean? = null
     override val statisticsIdentity: String = keyOf("${profile.api}\n${profile.user}")
     val artworkIdentity = "${profile.id}:$statisticsIdentity"
@@ -152,8 +152,9 @@ internal class OrbitCatalog(
             .put("collapseSeries", false).put("collapseLinked", false)
             .put("sort", JSONArray().put(JSONObject().put("field", "title").put("dir", "asc")))
         val response = json(profile.catalog, body, token)
-        supportsSharedQueue = response.optBoolean("sharedQueue")
-        supportsSharedBookmarks = response.optBoolean("sharedBookmarks")
+        val available = CatalogFeatures(response.optBoolean("sharedQueue"),response.optBoolean("sharedBookmarks"),
+            response.optBoolean("sharedAnnotations"))
+        features = available
         val items = response.getJSONArray("items")
         val entries = items.objects().mapNotNull { book ->
             val files = book.optJSONArray("files")
@@ -163,7 +164,7 @@ internal class OrbitCatalog(
             catalogEntry(book, edition, primary, book.optDouble("readingProgress", Double.NaN).takeIf { it in 0.0..100.0 })
         }
         val hasMore = items.length() > 0 && (index + 1L) * PAGE_SIZE < response.optLong("total", 0L)
-        CatalogPage(entries, if (hasMore) URI("${profile.catalog}?page=${index + 1}") else null)
+        CatalogPage(entries, if (hasMore) URI("${profile.catalog}?page=${index + 1}") else null,available)
     }
 
     fun continueReading(): List<CatalogEntry> {
@@ -240,6 +241,7 @@ internal class OrbitCatalog(
             editionFileId = edition, primaryFileId = primary, readingPercent = percent, category = book.optString("category"),
             coverRevision = book.optString("coverRevision"),
             podcastCover = book.podcastCover(),
+            hasPodcastGuide = book.optJSONObject("podcast")?.optBoolean("guide") == true,
             narrator = book.optJSONObject("metadata")?.optString("narrator").orEmpty(),
             played = book.optBoolean("played"),
             series = book.optJSONObject("metadata")?.optString("series").orEmpty(),
@@ -266,11 +268,15 @@ internal class OrbitCatalog(
         val detail = json(URI("$api/books/$id"), null, token)
         val fileId = preferredEpubFile(detail.getJSONArray("files"))
             ?: throw CatalogAccessException(R.string.no_epub)
-        request(URI("$api/books/files/$fileId/download"), null, token) { savePublication(it, destination) }
+        request(URI("$api/books/files/$fileId/download"), null, token) { savePublication(it, destination) }.also {
+            if (detail.optJSONObject("podcast")?.optBoolean("guide") == true) savePodcastSupplement(id, it, token)
+        }
     }
 
     fun download(book: OrbitBook, destination: File): File = withSession { token ->
-        request(URI("$api/books/files/${book.fileId}/download"), null, token) { savePublication(it, destination) }
+        request(URI("$api/books/files/${book.fileId}/download"), null, token) { savePublication(it, destination) }.also {
+            if (book.hasPodcastGuide) savePodcastSupplement(book.id, it, token)
+        }
     }
 
     fun newestPodcasts(network: Network): List<CatalogEntry> = withSession { token ->
@@ -282,12 +288,33 @@ internal class OrbitCatalog(
         }
     }
 
-    fun downloadPodcast(fileId: Long, destination: File, network: Network, checkTransfer: () -> Unit): File =
+    fun podcastGuide(id: Long): JSONObject = withSession { token ->
+        request(URI("$api/books/$id/podcast-guide"), null, token, read = ::readPodcastGuide)
+    }
+
+    fun downloadPodcast(fileId: Long, destination: File, network: Network, guideBook: Long?, checkTransfer: () -> Unit): File =
         withSession { token ->
             request(URI("$api/books/files/$fileId/download"), null, token, network = network) {
                 savePublication(it, destination, replaceExisting = false, checkTransfer = checkTransfer)
+            }.also { file ->
+                checkTransfer()
+                if (guideBook != null) savePodcastSupplement(guideBook, file, token, network, checkTransfer)
             }
         }
+
+    private fun savePodcastSupplement(id: Long, file: File, token: String, network: Network? = null, checkTransfer: () -> Unit = {}) {
+        // A pre-update episode can acquire a guide after its audio EPUB was created.
+        if (java.util.zip.ZipFile(file).use { it.getEntry(PODCAST_GUIDE_PATH) != null }) return
+        try {
+            request(URI("$api/books/$id/podcast-guide"), null, token, network = network) {
+                val data = readPodcastGuide(it)
+                checkTransfer()
+                cachePodcastGuide(file,data)
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: java.io.IOException) { /* Audio remains available if supplemental data is temporarily unavailable. */ }
+        catch (_: OrbitHttp) { /* Older servers may not have this endpoint. */ }
+    }
 
     fun syncBookmarks(detail: OrbitBook, book: Publication, pending: List<ReaderTarget>, removed: Set<String>): List<ReaderTarget> = withSession { token ->
         val url = URI("$api/books/${detail.id}/bookmarks?fileId=${detail.fileId}")
@@ -296,7 +323,9 @@ internal class OrbitCatalog(
             val cfi = mark.cfi?.let { "epubcfi(/${book.packageSpineStep}/${(mark.chapter + 1) * 2}!$it)" }
             additions.put(JSONObject().put("key",mark.syncKey).put("chapter",mark.chapter)
                 .put("offset",0).put("cfi",cfi).put("anchor",mark.anchor)
-                .put("audio_ms",mark.audioMs).put("label",mark.label))
+                .put("audio_ms",mark.audioMs).put("label",mark.label)
+                .put("end_cfi",mark.endCfi?.let { "epubcfi(/${book.packageSpineStep}/${(mark.chapter + 1) * 2}!$it)" })
+                .put("quote",mark.quote).put("note",mark.note))
         }
         val changes = if (pending.isEmpty() && removed.isEmpty()) null else
             JSONObject().put("add",additions).put("remove",JSONArray(removed))
@@ -305,10 +334,13 @@ internal class OrbitCatalog(
             if (chapter !in book.spine.indices) return@mapNotNull null
             ReaderTarget(chapter,
                 cfi = mark.optString("cfi").takeIf { it.startsWith("epubcfi(") && '!' in it }?.substringAfter('!')?.removeSuffix(")"),
-                anchor = mark.optString("anchor").takeIf { !mark.isNull("anchor") && it.isNotBlank() },
+                anchor = mark.optString("anchor").takeIf { !mark.isNull("anchor") && it.isNotBlank() }?.substringAfterLast('#'),
                 label = mark.optString("label"),
                 audioMs = mark.optInt("audio_ms",-1).takeIf { it >= 0 },
-                syncKey = mark.getString("key"), synced = true)
+                syncKey = mark.getString("key"), synced = true,
+                endCfi = mark.optString("end_cfi").takeIf { '!' in it }?.substringAfter('!')?.removeSuffix(")"),
+                quote = mark.optString("quote").takeUnless { mark.isNull("quote") }.orEmpty(),
+                note = mark.optString("note").takeUnless { mark.isNull("note") }.orEmpty())
         }
     }
 
@@ -348,7 +380,7 @@ internal class OrbitCatalog(
             book.optString("title"), book.optString("category"),
             book.optLong("readAlongBookId").takeIf { it > 0 },
             files.objects().firstOrNull { it.optString("role") == "primary" }?.optLong("id")?.takeIf { it > 0 },
-            book.podcastCover())
+            book.podcastCover(), hasPodcastGuide = book.optJSONObject("podcast")?.optBoolean("guide") == true)
     }
 
     fun publication(book: OrbitBook, title: String): Publication = Publication(

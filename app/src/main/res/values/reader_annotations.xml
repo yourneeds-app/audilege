@@ -1,0 +1,12 @@
+<resources>
+    <string name="reader_extend_range">Extend selection</string>
+    <string name="reader_select_end">Tap the last word of the passage.</string>
+    <string name="reader_footnote">Footnote</string>
+    <string name="reader_lookup_word">Look up</string>
+    <string name="reader_highlight_selection">Highlight</string>
+    <string name="reader_note">Note</string>
+    <string name="reader_save_note">Save</string>
+    <string name="reader_edit_note">Edit note</string>
+    <string name="reader_export_notes">Export notes</string>
+    <string name="reader_export_failed">Could not save this file.</string>
+</resources>

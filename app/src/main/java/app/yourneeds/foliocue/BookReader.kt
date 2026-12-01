@@ -118,18 +118,38 @@ internal fun BookReader(
     var bookmarkPending by remember(bookKey) { mutableStateOf(false) }
     val bookmarkLock = remember(bookKey) { kotlinx.coroutines.sync.Mutex() }
     var selectedPassage by remember { mutableStateOf<Pair<Int, PagePassage>?>(null) }
+    var dictionaryWord by remember(bookKey) { mutableStateOf<String?>(null) }
+    var footnote by remember(bookKey) { mutableStateOf<String?>(null) }
+    var rangeStart by remember(displayed) { mutableStateOf<PagePassage?>(null) }
+    var resumeAfterSelection by remember(bookKey) { mutableStateOf(false) }
     var highlightDelay by remember { mutableIntStateOf(prefs.getInt("$bookKey.highlightDelay", 0).coerceIn(-1500, 1500)) }
     var highlightUnit by remember {
         mutableStateOf(HighlightUnit.entries.firstOrNull { it.wire == prefs.getString("highlightUnit", null) }
             ?: if (prefs.getBoolean("highlightSentence", false)) HighlightUnit.Sentence else HighlightUnit.Word)
     }
-    var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1f).coerceIn(0.75f, 2f)) }
+    val journal = remember(file, online) { PlaybackJournal(prefs, file, online) }
+    var speed by remember(journal) { mutableFloatStateOf(journal.rate) }
     var controls by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<Int?>(null) }
     val playback = AudilegePlayback
     val openedAudio = remember(file, online) { OpenBook(file, book, Mode.Listen, online, serverProgress) }
     val attached = playback.activeBook?.file == file
     val playing = attached && playback.playing
+    fun inspectPassage(index: Int, passage: PagePassage) {
+        if (rangeStart == null) {
+            resumeAfterSelection = mode == Mode.Follow && playback.activeBook?.file == file && playback.playing
+            if (resumeAfterSelection) playback.pause(releaseFocus = false)
+        }
+        rangeStart = null
+        selectedPassage = index to passage
+    }
+    fun leaveSelection() {
+        selectedPassage = null
+        rangeStart = null
+        dictionaryWord = null
+        if (resumeAfterSelection && playback.activeBook?.file == file && !playback.playing) playback.resume()
+        resumeAfterSelection = false
+    }
     val scope = rememberCoroutineScope()
     var syncState by remember { mutableStateOf(sync?.state) }
     var retryingSync by remember { mutableStateOf(false) }
@@ -290,7 +310,7 @@ internal fun BookReader(
     }
     fun addBookmark(target: ReaderTarget) {
         val duplicate = marks.any { old ->
-            old.chapter == target.chapter && when {
+            old.chapter == target.chapter && old.endCfi == target.endCfi && when {
                 target.audioMs != null -> old.audioMs == target.audioMs
                 target.cfi != null -> target.cfi == old.cfi
                 target.anchor != null -> target.anchor == old.anchor
@@ -514,7 +534,6 @@ internal fun BookReader(
         }
     }
     LaunchedEffect(highlightDelay) { playback.highlightDelay = highlightDelay }
-    LaunchedEffect(speed) { if (playback.activeBook?.file == file) playback.changeSpeed(speed) }
     LaunchedEffect(playback.speed, attached) { if (attached && speed != playback.speed) speed = playback.speed }
     LaunchedEffect(chapterFailed, audioError, mode, sectionAudio) {
         if (chapterFailed || audioError || (mode == Mode.Follow && (sectionAudio == SectionAudio.Failed ||
@@ -543,15 +562,22 @@ internal fun BookReader(
     }
 
     val pageMode = mode == Mode.Read && style.paged
+    LaunchedEffect(view,marks,displayed.index) { view?.paintNotes(marks.filter { it.chapter == displayed.index }) }
     LaunchedEffect(view, style, mode) { view?.appearance(style.copy(paged = pageMode)) }
     LaunchedEffect(view, mode, inspection) { view?.setFollowing(mode == Mode.Follow && inspection == null) }
 
     val colors = if (mode == Mode.Listen) MaterialTheme.colorScheme else appearanceColors(paper, accent)
+    val hasCachedPodcastGuide = remember(file) { episodeGuideFile(file).isFile }
     val readerMenu = buildList {
+        if (mode == Mode.Listen && (online?.detail?.hasPodcastGuide == true || PODCAST_GUIDE_PATH in book.mime || hasCachedPodcastGuide))
+            add(MenuItem(R.string.podcast_guide) { dialog = R.string.podcast_guide })
         if (modes.size > 1)
             add(MenuItem(R.string.player_modes) { dialog = R.string.player_modes })
-        if (mode == Mode.Listen || mode == Mode.Follow)
+        if (mode == Mode.Listen || mode == Mode.Follow) {
             add(MenuItem(R.string.eq_title) { dialog = R.string.eq_title })
+            add(MenuItem(R.string.audio_history) { dialog = R.string.audio_history })
+            add(MenuItem(R.string.audio_preferences) { dialog = R.string.speed })
+        }
     } + listOfNotNull(
         if (audioOnly) null else MenuItem(R.string.reader_search) { dialog = R.string.reader_search },
         MenuItem(R.string.reader_bookmarks) { dialog = R.string.reader_bookmarks },
@@ -591,7 +617,15 @@ internal fun BookReader(
                             val startScroll = targetPage.scroll ?: prefs.getInt("$bookKey.scroll.${targetPage.index}", 0)
                             ReaderPage(ctx, book, book.spine[targetPage.index], targetPage.anchor, startScroll, targetPage.cfi, chapterLink = { path, anchor ->
                                 val target = book.spine.indexOfFirst { it.path == path }
-                                if (target >= 0) visit(ReaderTarget(target, anchor = anchor))
+                                if (target >= 0 && anchor.isNullOrEmpty()) visit(ReaderTarget(target))
+                                else if (target >= 0 && anchor != null) scope.launch {
+                                    val note = withContext(Dispatchers.IO) {
+                                        runCatching { book.open(path)?.let(::xml)?.let { footnoteText(it,anchor) } }.getOrNull()
+                                    }
+                                    if (view?.chapterPath == book.spine[targetPage.index].path) {
+                                        if (note == null) visit(ReaderTarget(target,anchor = anchor)) else footnote = note
+                                    }
+                                }
                             }, position = { y ->
                                 if (mode == Mode.Read) movement++
                                 if (mode == Mode.Read) prefs.edit().putInt("$bookKey.scroll.${targetPage.index}", y).apply()
@@ -624,13 +658,13 @@ internal fun BookReader(
                                             }
                                         }
                                     }
-                                    page.onPassage = { passage -> selectedPassage = targetPage.index to passage }
+                                    page.onPassage = { passage -> inspectPassage(targetPage.index,passage) }
                                     ViewCompat.addAccessibilityAction(page, ctx.getString(R.string.reader_controls)) { _, _ ->
                                         controls = true
                                         true
                                     }
                                     ViewCompat.addAccessibilityAction(page, ctx.getString(R.string.reader_passage)) { _, _ ->
-                                        page.passageAt(36f, 36f, null) { selectedPassage = targetPage.index to it }
+                                        page.passageAt(36f, 36f, null) { inspectPassage(targetPage.index,it) }
                                         true
                                     }
                                     page.onPageError = { chapterFailed = true; controls = true }
@@ -640,8 +674,19 @@ internal fun BookReader(
                             if (view == page) view = null
                             page.dispose()
                         },
-                        update = {},
+                        update = { it.selectionStart = rangeStart },
                     )
+                }
+            }
+            if (rangeStart != null) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(stringResource(R.string.reader_select_end),Modifier.weight(1f))
+                    TextButton(onClick = ::leaveSelection) { Text(stringResource(R.string.close)) }
+                }
+            }
+            if (mode != Mode.Listen && history.isNotEmpty()) {
+                TextButton(onClick = { navigate(history.removeAt(history.lastIndex)) }) {
+                    Text(stringResource(R.string.reader_last_place))
                 }
             }
             if (mode == Mode.Follow && inspection != null) {
@@ -672,7 +717,10 @@ internal fun BookReader(
                             sync.discardLocal()
                             syncState = SyncState.Synced
                             conflictWriteFailed = false
-                            if (attached) playback.stop(savePosition = false)
+                            if (attached) {
+                                playback.recordPosition(AudioCheckpoint.Jump)
+                                playback.stop(savePosition = false)
+                            }
                             inspection = null
                             location = Location(place?.chapter ?: 0, place?.anchor, location.revision + 1, place?.cfi, 0,
                                 serverSeconds = sync.remote?.optDouble("positionSeconds")?.takeIf(Double::isFinite))
@@ -778,11 +826,34 @@ internal fun BookReader(
     dialog?.let { title ->
         val choose: (ReaderTarget) -> Unit = { target -> dialog = null; visit(target) }
         if (title == R.string.eq_title) AudiobookEqualizerDialog(prefs) { dialog = null }
+        else if (title == R.string.audio_history) ListeningHistoryDialog(book, journal, { point ->
+            dialog = null
+            if (attached) playback.selectChapter(point.chapter, null, point.elapsedMs)
+            else playback.start(context, openedAudio.copy(mode = mode), point.chapter, null, false, sync, elapsedMs = point.elapsedMs)
+        }, { dialog = null })
+        else if (title == R.string.speed) PlaybackPreferencesDialog(prefs, journal, speed, narrated && !audioOnly, { value ->
+            speed = value
+            journal.rate = value
+            if (attached) playback.changeSpeed(value)
+        }, { dialog = null })
+        else if (title == R.string.podcast_guide) PodcastGuideDialog(book, file, online, choose) { dialog = null }
         else if (title == R.string.reader_search) ReaderSearchDialog(book, choose) { dialog = null }
         else if (title == R.string.reader_bookmarks) ReaderBookmarksDialog(book, marks,
-            add = { captureVisible(::addBookmark) }, open = choose, remove = { mark ->
+            add = { captureVisible(::addBookmark) }, open = { mark ->
+                if (mark.endCfi != null) changeMode(Mode.Read)
+                choose(if (mark.endCfi == null) mark else mark.copy(anchor = null))
+            }, remove = { mark ->
                 marks = bookmarks.remove(mark)
                 bookmarkRevision++
+            }, edit = { mark, note ->
+                marks = bookmarks.add(mark.copy(note = note,synced = false))
+                bookmarkRevision++
+            }, hear = { mark ->
+                dialog = null
+                mode = Mode.Follow
+                prefs.edit().putInt("$bookKey.mode", mode.ordinal).apply()
+                inspection = null
+                go(mark.chapter,mark.anchor,true)
             }, pending = bookmarkPending, retry = { bookmarkRevision++ }, dismiss = { dialog = null })
         else AlertDialog(onDismissRequest = { dialog = null },
             title = { Text(stringResource(title)) },
@@ -813,14 +884,6 @@ internal fun BookReader(
                             }
                         }
                     }
-                } else if (title == R.string.speed) {
-                    Column {
-                        Text("${"%.2f".format(speed)}×")
-                        Slider(value = speed, onValueChange = {
-                            speed = it
-                            prefs.edit().putFloat("speed", speed).apply()
-                        }, valueRange = 0.75f..2f, steps = 4)
-                    }
                 } else if (title == R.string.sync_timing) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         Choice(stringResource(R.string.highlight_unit), HighlightUnit.entries.map { it.label },
@@ -830,7 +893,7 @@ internal fun BookReader(
                         }
                         Text(stringResource(R.string.sync_timing_hint))
                         Text(stringResource(R.string.sync_timing_value, highlightDelay), Modifier.padding(top = 8.dp))
-                        fun changeTiming(value: Int) {
+                        val changeTiming: (Int) -> Unit = { value ->
                             highlightDelay = value.coerceIn(-1500, 1500)
                             prefs.edit().putInt("$bookKey.highlightDelay", highlightDelay).apply()
                         }
@@ -861,18 +924,40 @@ internal fun BookReader(
                 }.getOrNull()
             }
         }
-        AlertDialog(onDismissRequest = { selectedPassage = null },
+        var writing by remember(passage) { mutableStateOf(false) }
+        var note by remember(passage) { mutableStateOf("") }
+        fun saveAnnotation() {
+            addBookmark(ReaderTarget(index, passage.cfi, anchor = media, label = passage.label.take(180),
+                endCfi = passage.endCfi,quote = passage.label,note = note.trim()))
+            leaveSelection()
+        }
+        AlertDialog(onDismissRequest = ::leaveSelection,
             title = { Text(stringResource(R.string.reader_passage)) },
             text = {
                 AppVolumeFeedback()
-                Column {
-                    Text(passage.label)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(passage.label, maxLines = 5)
+                    if (!writing) TextButton(onClick = { rangeStart = passage; selectedPassage = null }) {
+                        Text(stringResource(R.string.reader_extend_range))
+                    }
+                    if (passage.label.trim().none(Char::isWhitespace)) TextButton(onClick = {
+                        dictionaryWord = passage.label.trim()
+                        selectedPassage = null
+                    }) { Text(stringResource(R.string.reader_lookup_word)) }
+                    if (writing) {
+                        OutlinedTextField(note,{ if (it.length <= 4000) note = it },label = { Text(stringResource(R.string.reader_note)) })
+                        TextButton(onClick = ::saveAnnotation) { Text(stringResource(R.string.reader_save_note)) }
+                    } else {
+                        TextButton(onClick = ::saveAnnotation) { Text(stringResource(R.string.reader_highlight_selection)) }
+                        TextButton(onClick = { writing = true }) { Text(stringResource(R.string.reader_note)) }
+                    }
                     TextButton(onClick = {
                         addBookmark(ReaderTarget(index, passage.cfi, label = passage.label))
-                        selectedPassage = null
+                        leaveSelection()
                     }) { Text(stringResource(R.string.reader_add_mark)) }
                     if (media != null) TextButton(onClick = {
                         val anchor = media
+                        resumeAfterSelection = false
                         selectedPassage = null
                         playback.setListenEligible(false)
                         mode = Mode.Follow
@@ -882,7 +967,13 @@ internal fun BookReader(
                         go(index, anchor, true)
                     }) { Text(stringResource(R.string.reader_hear_here)) }
                 }
-            }, confirmButton = { TextButton(onClick = { selectedPassage = null }) { Text(stringResource(R.string.close)) } })
+            }, confirmButton = { TextButton(onClick = ::leaveSelection) { Text(stringResource(R.string.close)) } })
+    }
+    dictionaryWord?.let { ReaderDictionaryDialog(it,::leaveSelection) }
+    footnote?.let { text ->
+        AlertDialog(onDismissRequest = { footnote = null }, title = { Text(stringResource(R.string.reader_footnote)) },
+            text = { Text(text,Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { footnote = null }) { Text(stringResource(R.string.close)) } })
     }
     }
 }

@@ -1,0 +1,7 @@
+<resources>
+    <string name="podcast_guide">Chapters and transcript</string>
+    <string name="podcast_guide_retry">Could not load episode details. Retry</string>
+    <string name="podcast_chapters">Chapters</string>
+    <string name="podcast_transcript">Transcript</string>
+    <string name="podcast_search_transcript">Search transcript</string>
+</resources>

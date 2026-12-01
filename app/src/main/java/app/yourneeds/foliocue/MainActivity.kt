@@ -51,14 +51,25 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         releaseVolumeKeys = installVolumeKeys(window, appVolume)
         enableEdgeToEdge()
-        if (intent.action == PlaybackService.OPEN_PLAYER) playerRequest++
+        if (savedInstanceState == null) handlePlaybackIntent(intent)
         setContent { FolioCue(this, playerRequest) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == PlaybackService.OPEN_PLAYER) playerRequest++
+        handlePlaybackIntent(intent)
+    }
+
+    private fun handlePlaybackIntent(intent: Intent) {
+        when (intent.action) {
+            PlaybackService.OPEN_PLAYER -> playerRequest++
+            android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> {
+                val command = Intent(this,PlaybackService::class.java).setAction(intent.action)
+                    .putExtra(android.app.SearchManager.QUERY,intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty().take(200))
+                startForegroundService(command)
+            }
+        }
     }
 }
 
@@ -152,7 +163,11 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
     fun from(profile: Profile): LibraryCatalog = if (profile.accountLogin) {
         OrbitCatalog(profile, store.credential(profile), readSession = { store.credential(profile) }) { store.renew(profile,it) }
     } else Catalog(profile, store.credential(profile))
-    val catalog = remember(selected) { selected?.let { runCatching { from(it) }.getOrNull() } }
+    val catalog = remember(selected) { selected?.let { profile ->
+        runCatching { from(profile) }.getOrNull()?.also { client ->
+            if (client is OrbitCatalog) client.features = history.firstOrNull { it.url == profile.catalog }?.page?.features
+        }
+    } }
     val orbit = catalog as? OrbitCatalog
     fun updateQueue(action: String? = null, id: Long? = null, remove: Boolean = false) {
         queueOpen = true
@@ -592,7 +607,10 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                     remove = {
                         perform(R.string.load_error) {
                             if (AudilegePlayback.activeBook?.file == d.localFile) AudilegePlayback.stop()
-                            withContext(Dispatchers.IO) { check(d.localFile.delete() || !d.localFile.exists()) }
+                            withContext(Dispatchers.IO) {
+                                check(d.localFile.delete() || !d.localFile.exists())
+                                episodeGuideFile(d.localFile).delete()
+                            }
                             if (d.preferLocal) details = null else if (d.onlineBook == null) details = d.copy(publication = null)
                             storageRevision++
                         }

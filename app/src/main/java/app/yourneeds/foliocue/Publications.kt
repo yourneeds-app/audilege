@@ -136,8 +136,9 @@ internal class Publication(
     private val recentCues = object : LinkedHashMap<Item, List<Cue>>(3, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Item, List<Cue>>?) = size > 2
     }
-    private val narratedChapters = object : LinkedHashMap<Int, Map<String, String>>(3, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Map<String, String>>?) = size > 2
+    private data class NarratedPage(val locations: Map<String, String>, val sentences: Map<String, String>)
+    private val narratedChapters = object : LinkedHashMap<Int, NarratedPage>(3, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, NarratedPage>?) = size > 2
     }
     private val sectionStarts = object : LinkedHashMap<String, Map<String, Long>>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, Long>>?) = size > 3
@@ -215,12 +216,16 @@ internal class Publication(
         if (cues.isEmpty() || synchronized(narratedChapters) { narratedChapters.containsKey(chapter) }) return
         val ids = cues.mapNotNullTo(mutableSetOf()) { it.fragment }
         val root = open(spine[chapter].path)?.let(::xml) ?: return
-        val locations = narrationLocations(root, ids)
-        synchronized(narratedChapters) { narratedChapters[chapter] = locations }
+        val sentences = mutableMapOf<String, String>()
+        val locations = narrationLocations(root, ids, sentences)
+        synchronized(narratedChapters) { narratedChapters[chapter] = NarratedPage(locations, sentences) }
     }
 
     fun narratedCfi(chapter: Int, anchor: String?): String? =
-        synchronized(narratedChapters) { narratedChapters[chapter]?.get(anchor) }
+        synchronized(narratedChapters) { narratedChapters[chapter]?.locations?.get(anchor) }
+
+    fun sentenceGroups(chapter: Int): Map<String, String> =
+        synchronized(narratedChapters) { narratedChapters[chapter]?.sentences.orEmpty() }
 
     /** Cheap navigation hint. Network and parse failures must remain retryable. */
     fun mayHaveNarration(index: Int): Boolean {
@@ -290,6 +295,12 @@ internal class Publication(
             if (chapter.overlay !in sharedOverlays) overlayDurations[chapter.overlay] = elapsed
         }
         return cues
+    }
+
+    /** Declared duration, without reading the whole media overlay to follow an episode timestamp. */
+    fun sectionDurationMs(index: Int): Long? = synchronized(sectionStarts) {
+        val overlay = spine.getOrNull(index)?.overlay ?: return null
+        if (overlay in sharedOverlays) null else overlayDurations[overlay]
     }
 
     /** Remaining audio after this chapter without downloading additional overlays. */

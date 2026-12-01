@@ -1,0 +1,12 @@
+<resources>
+    <string name="audio_history">Hörverlauf</string>
+    <string name="audio_before_jump">Vor dem Sprung</string>
+    <string name="audio_output_change">Ausgabegerät gewechselt</string>
+    <string name="audio_history_empty">Hier erscheinen deine früheren Sprünge und die Position beim Ablauf des Schlaftimers.</string>
+    <string name="audio_preferences">Wiedergabeeinstellungen</string>
+    <string name="audio_show_speed">Tempo für diese Sendung</string>
+    <string name="audio_book_speed">Tempo für dieses Buch</string>
+    <string name="audio_skip_intro">Intro dieser Sendung überspringen</string>
+    <string name="audio_intro_seconds">%1$d s</string>
+    <string name="audio_resume_sentence">Nach mindestens 30 Sekunden Pause am Satzanfang fortsetzen</string>
+</resources>

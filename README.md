@@ -8,6 +8,10 @@ Home shows your most recent title with its cover, progress and last reading or l
 
 ## Getting started
 
+- Select a word or passage in the reader to look up a word, highlight text or add a note. German definitions and the German–English and English–German dictionaries are included for offline use. The dictionary links inflected forms to headwords. In read-along mode closing the lookup resumes audio if it was playing. Open the reader tools to edit or export your annotations. Audilege Server 0.4.35 or later shares them with the web reader.
+- The listening controls remember speed per book or podcast show. The listening history on this device records manual jumps and sleep timer positions. Podcast options include skipping a show's intro. Subscribed episodes with publisher-supplied chapters or transcripts show these in the player. Timed entries can be selected to seek.
+- Android Auto provides **Continue listening**, **Downloads** and **Up next** through your selected profile. Downloads remain playable offline. A paired vehicle or compatible head unit is required to use its display.
+
 - In **Read** mode, the arrows, a horizontal swipe or a tap near either edge turn one screen-sized page. Tap the chapter and page number to open the contents. **Aa** lets you switch to scrolling.
 - When your Audilege Server library contains podcast episodes, open **Podcasts** in the library or drawer. Select a show to see its episodes with the most recent first.
 
@@ -15,7 +19,7 @@ Home shows your most recent title with its cover, progress and last reading or l
 - The yearly statistics include a daily activity calendar. Short words without individual timestamps are highlighted alongside a timed word in the same marked sentence when the EPUB provides word spans.
 
 - With Audilege Server, choose the existing account sign-in option and enter your own server address and Audilege Server credentials.
-- While reading along, open **Read-along settings → Highlight text** to choose **Word** or **Sentence**. Word-level timing comes from the book's audio overlays. Audilege remembers your preference.
+- While reading along, open **Read-along settings → Highlight text** to choose **Word**, **Phrase** or **Sentence**. Word-level timing comes from the book's audio overlays. Audilege remembers your preference.
 
 - Add your BookOrbit server under **Profile → Add profile** and sign in with your existing account. Audilege stores session tokens in encrypted storage and refreshes them when needed. Existing OPDS profiles and **Connect via OPDS** are also supported.
 - Above **My books**, swipe through **Continue reading** and tap a book to resume at its saved position. This shelf includes unfinished local books and supported EPUBs in your BookOrbit account. Browse the full library as a cover grid or a list, or search by title or author. On wide screens, the library and book details appear side by side.

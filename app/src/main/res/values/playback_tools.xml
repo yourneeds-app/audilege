@@ -1,0 +1,12 @@
+<resources>
+    <string name="audio_history">Listening history</string>
+    <string name="audio_before_jump">Jump</string>
+    <string name="audio_output_change">Output changed</string>
+    <string name="audio_history_empty">Your previous jumps and sleep timer positions will appear here.</string>
+    <string name="audio_preferences">Playback preferences</string>
+    <string name="audio_show_speed">Speed for this show</string>
+    <string name="audio_book_speed">Speed for this book</string>
+    <string name="audio_skip_intro">Skip intro for this show</string>
+    <string name="audio_intro_seconds">%1$d s</string>
+    <string name="audio_resume_sentence">Resume at the sentence start after a pause of 30 seconds or longer</string>
+</resources>

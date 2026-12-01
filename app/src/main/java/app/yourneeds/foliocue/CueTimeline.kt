@@ -14,11 +14,16 @@ internal class CueTimeline(private val cues: List<Cue>, restoredIndex: Int) {
     fun seek(index: Int) { this.index = index.coerceIn(cues.indices) }
 
     /** A short unmarked tail may still contain narration. Preserve explicit clip jumps. */
-    fun unmarkedTrackTail(durationMs: Int): Int? {
+    fun lastUniqueAudioCue(): Int? {
         var last = index
         while (last < cues.lastIndex && continuous(last, last + 1)) last++
         if (cues.drop(last + 1).any { it.audio == cue.audio }) return null
-        return last.takeIf { durationMs - cues[last].end in MIN_TRACK_TAIL_MS..MAX_TRACK_TAIL_MS }
+        return last
+    }
+
+    fun unmarkedTrackTail(durationMs: Int): Int? {
+        val last = lastUniqueAudioCue() ?: return null
+        return last.takeIf { usableTrackTail(cues[last].end, durationMs) }
     }
 
     fun advance(positionMs: Int, trackEnded: Boolean, waitForTrackEndAt: Int? = null): CueAdvance {
@@ -63,3 +68,6 @@ internal class CueTimeline(private val cues: List<Cue>, restoredIndex: Int) {
     private fun continuous(from: Int, to: Int): Boolean =
         cues[from].audio == cues[to].audio && cues[to].start >= cues[from].start
 }
+
+internal fun usableTrackTail(clipEnd: Int, duration: Int) = duration.toLong() - clipEnd in
+    MIN_TRACK_TAIL_MS.toLong()..MAX_TRACK_TAIL_MS.toLong()

@@ -21,6 +21,7 @@ class PlaybackService : Service() {
     private var artwork: Bitmap? = null
     private var artKey: String? = null
     private var artJob: Job? = null
+    private var carRequest: Job? = null
     private var lastUpdate = 0L
     private var currentChapter = -1
     private var systemControlId: String? = null
@@ -48,8 +49,14 @@ class PlaybackService : Service() {
                     player.resume()
                     if (!player.playing) refresh(force = true)
                 }
-                override fun onPause() = player.pause()
-                override fun onStop() = player.stop()
+                override fun onPlayFromMediaId(mediaId: String?, extras: android.os.Bundle?) {
+                    if (mediaId != null) playFromCar { open(mediaId) }
+                }
+                override fun onPlayFromSearch(query: String?, extras: android.os.Bundle?) {
+                    searchAndPlay(query.orEmpty())
+                }
+                override fun onPause() { carRequest?.cancel(); player.pause() }
+                override fun onStop() { carRequest?.cancel(); player.stop() }
                 override fun onSkipToPrevious() = player.chapterBy(-1)
                 override fun onSkipToNext() = player.chapterBy(1)
                 override fun onRewind() = player.skip(-1)
@@ -72,12 +79,55 @@ class PlaybackService : Service() {
         }
     }
 
-    override fun onBind(intent: Intent): IBinder? = null
+    internal inner class SessionBinder : android.os.Binder() { val token get() = session.sessionToken }
+    override fun onBind(intent: Intent): IBinder = SessionBinder()
+
+    private fun searchAndPlay(query: String) {
+        if (query.isBlank() && player.activeBook != null) {
+            if (!foreground && runCatching { promote() }.isFailure) return
+            if (!player.playing) player.resume()
+        } else playFromCar { search(query)?.let(::open) }
+    }
+
+    private fun playFromCar(resolve: CarLibrary.() -> OpenBook?) {
+        carRequest?.cancel()
+        carRequest = scope.launch {
+            try {
+                val book = withContext(Dispatchers.IO) { CarLibrary(applicationContext).resolve() } ?: error("Unknown title")
+                if (book.file.parentFile?.name != CarLibrary(applicationContext).profileId) return@launch
+                if (player.activeBook != null && player.activeBook?.file != book.file) player.stop()
+                startForegroundService(Intent(this@PlaybackService,PlaybackService::class.java))
+                if (!foreground) promote()
+                if (player.activeBook?.file == book.file) { if (!player.playing) player.resume(); return@launch }
+                val prefs = getSharedPreferences("reader", MODE_PRIVATE)
+                val key = keyOf(book.file.absolutePath)
+                prefs.edit().putLong("$key.shelfOpenedAt",System.currentTimeMillis()).putInt("$key.mode",Mode.Listen.ordinal).apply()
+                val bridge = book.online?.let { ReadingSync.open(it,book.serverProgress,prefs,key) }
+                val saved = bridge?.resume ?: book.serverProgress
+                val place = saved?.place(book.publication,Mode.Listen)
+                val chapter = place?.chapter ?: prefs.getInt("$key.chapter",0)
+                player.start(this@PlaybackService,book,chapter.coerceIn(book.publication.spine.indices),
+                    place?.anchor, place == null, bridge, place?.cfi, saved?.optDouble("positionSeconds")?.takeIf(Double::isFinite))
+                if (!player.playing) refresh(force = true)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) {
+                if (player.playing) { refresh(force = true); return@launch }
+                if (foreground) { stopForeground(STOP_FOREGROUND_REMOVE); foreground = false }
+                if (player.activeBook == null) stopSelf()
+                session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR,0,0f)
+                    .setActions(PlaybackState.ACTION_PLAY_FROM_MEDIA_ID).setErrorMessage(getString(R.string.car_unavailable)).build())
+            }
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // A pending foreground-service start must publish its notification even if the user immediately stopped.
         player.startPending = false
         if (!foreground) promote()
+        if (intent?.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+            searchAndPlay(intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty())
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             TOGGLE -> player.toggle()
             REWIND -> player.skip(-1)
@@ -131,7 +181,7 @@ class PlaybackService : Service() {
             player.playing -> PlaybackState.STATE_PLAYING
             else -> PlaybackState.STATE_PAUSED
         }
-        var actions = PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+        var actions = PlaybackState.ACTION_PLAY_FROM_SEARCH or PlaybackState.ACTION_PLAY_FROM_MEDIA_ID or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_STOP or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND or PlaybackState.ACTION_SEEK_TO
         if (player.canChapterBy(-1)) actions = actions or PlaybackState.ACTION_SKIP_TO_PREVIOUS
         if (player.canChapterBy(1)) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
@@ -252,6 +302,9 @@ class PlaybackService : Service() {
 
     fun stopSession() {
         stopForeground(STOP_FOREGROUND_REMOVE)
+        session.setMetadata(null)
+        session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED,0,0f)
+            .setActions(PlaybackState.ACTION_PLAY_FROM_MEDIA_ID).build())
         getSystemService(NotificationManager::class.java).cancel(ID)
         foreground = false
         stopSelf()

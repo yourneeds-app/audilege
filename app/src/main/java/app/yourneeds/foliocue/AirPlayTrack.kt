@@ -44,6 +44,10 @@ internal class AirPlayTrack(
     private var clock: AirPlayClock? = null
     private var heldMs = 0
     private var endMs = 0
+    var verifyTail = false
+    var keepTail = false
+        private set
+    private var verifiedEnd: Int? = null
     private var tempo = 1f
     private var decoderEnded = false
     private var lastHeard = 0
@@ -65,6 +69,7 @@ internal class AirPlayTrack(
     fun seek(positionMs: Int, throughMs: Int, play: Boolean, speed: Float) {
         discardDecoder()
         heldMs = positionMs
+        if (endMs != throughMs) { verifiedEnd = null; keepTail = false }
         endMs = throughMs
         lastHeard = positionMs
         if (play) start(speed)
@@ -111,6 +116,14 @@ internal class AirPlayTrack(
         val player = ExoPlayer.Builder(context, renderer).setWakeMode(C.WAKE_MODE_NETWORK).build()
         decoder = player
         player.volume = 0f
+        val source = ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(uri))
+        val inspectDuration = verifyTail && verifiedEnd == null
+        fun applyBoundAndPlay() {
+            player.setMediaSource(ClippingMediaSource(source, 0L, (verifiedEnd ?: endMs) * 1000L), heldMs.toLong())
+            player.prepare()
+            player.play()
+        }
+        var checking = inspectDuration
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 if (decoder !== player) return
@@ -118,16 +131,24 @@ internal class AirPlayTrack(
                 onFailure()
             }
             override fun onPlaybackStateChanged(state: Int) {
-                if (decoder === player) decoderEnded = state == Player.STATE_ENDED
+                if (decoder !== player) return
+                decoderEnded = state == Player.STATE_ENDED
+                if (checking && state == Player.STATE_READY) {
+                    checking = false
+                    val actual = player.duration.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+                    keepTail = actual != null && usableTrackTail(endMs, actual)
+                    verifiedEnd = if (keepTail) actual else endMs
+                    if (keepTail || (actual != null && actual <= endMs)) player.play() else applyBoundAndPlay()
+                }
             }
         })
-        val source = ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(uri))
-        // EPUBs can reuse one audio resource for several chapters. Bound decode-ahead to this SMIL span.
-        player.setMediaSource(ClippingMediaSource(source, 0L, endMs * 1000L), heldMs.toLong())
         player.setPlaybackSpeed(speed)
         AirPlaySender.setPlaying(true)
-        player.prepare()
-        player.play()
+        if (inspectDuration) {
+            // Read the actual media duration before allowing any PCM to reach the receiver.
+            player.setMediaSource(source, heldMs.toLong())
+            player.prepare()
+        } else applyBoundAndPlay()
     }
 
     private fun discardDecoder() {

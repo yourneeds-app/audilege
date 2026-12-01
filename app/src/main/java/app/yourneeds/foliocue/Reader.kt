@@ -21,6 +21,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import org.json.JSONObject
 
+private const val SELECTION_ACTION = 0x415544
+
 internal enum class HighlightUnit(val wire: String, val label: Int) {
     Word("word", R.string.highlight_word),
     Phrase("phrase", R.string.highlight_phrase),
@@ -51,6 +53,7 @@ internal class ReaderPage(
     var onPageTap: () -> Unit = {}
     var onBrowse: () -> Unit = {}
     var onPassage: (PagePassage) -> Unit = {}
+    var selectionStart: PagePassage? = null
     var onTurnAtEdge: (Int) -> Unit = {}
     var onPageError: () -> Unit = {}
     private var css = ""
@@ -61,9 +64,16 @@ internal class ReaderPage(
     private var timedIds: Pair<String, String>? = null
     private var closed = false
     private var readyToShow: (() -> Unit)? = null
+    private var selectionMode: android.view.ActionMode? = null
+    private var savedNotes = "[]"
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(event: MotionEvent) = true
         override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
+            selectionStart?.let { start ->
+                val density=resources.displayMetrics.density
+                extendPassage(start,event.x/density,event.y/density,onPassage)
+                return true
+            }
             val x = event.x / width.coerceAtLeast(1)
             if (paged && (x < 0.20f || x > 0.80f)) turn(if (x < 0.20f) -1 else 1)
             else onPageTap()
@@ -78,7 +88,9 @@ internal class ReaderPage(
         }
         override fun onLongPress(event: MotionEvent) {
             val density = resources.displayMetrics.density
-            passageAt(event.x / density, event.y / density, null, onPassage)
+            val x = event.x / density
+            val y = event.y / density
+            postDelayed({ if (!closed && selectionMode == null && isAttachedToWindow) passageAt(x,y,null,onPassage) }, 250)
         }
     })
 
@@ -122,15 +134,19 @@ internal class ReaderPage(
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                evaluateJavascript(context.assets.open("reader-selection.js").bufferedReader().use { it.readText() }, null)
+                evaluateJavascript("window.audilegeSelection?.paint($savedNotes)",null)
                 evaluateJavascript(context.assets.open("reader-pages.js").bufferedReader().use { it.readText() }, null)
                 evaluateJavascript(context.assets.open("reader-phrases.js").bufferedReader().use { it.readText() }, null)
                 evaluateJavascript(context.assets.open("reader-highlight.js").bufferedReader().use { it.readText() }, null)
                 submittedMark = null
+                sizePageViewport()
                 applyAppearance()
                 postVisualStateCallback(0, object : VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
                         navigateToStart()
                         initialized = true
+                        evaluateJavascript("window.audilegeSelection?.paint($savedNotes)",null)
                         timedIds?.let { (words, pauses) -> timedWords(words, pauses) }
                         onReadingActivity()
                         flushHighlight()
@@ -145,6 +161,39 @@ internal class ReaderPage(
 
     fun whenReady(action: () -> Unit) {
         if (initialized) action() else readyToShow = action
+    }
+
+    override fun startActionMode(callback: android.view.ActionMode.Callback, type: Int): android.view.ActionMode? {
+        val wrapper = object : android.view.ActionMode.Callback2() {
+            override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                if (!callback.onCreateActionMode(mode,menu)) return false
+                selectionMode = mode
+                menu.add(0, SELECTION_ACTION, 0, R.string.reader_passage).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                return true
+            }
+            override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu) = callback.onPrepareActionMode(mode,menu)
+            override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem): Boolean {
+                if (item.itemId != SELECTION_ACTION) return callback.onActionItemClicked(mode,item)
+                passageAt(0f,0f,null) { passage -> mode.finish(); onPassage(passage) }
+                return true
+            }
+            override fun onDestroyActionMode(mode: android.view.ActionMode) {
+                if (selectionMode === mode) selectionMode = null
+                callback.onDestroyActionMode(mode)
+            }
+            override fun onGetContentRect(mode: android.view.ActionMode, view: android.view.View, outRect: android.graphics.Rect) {
+                if (callback is android.view.ActionMode.Callback2) callback.onGetContentRect(mode,view,outRect)
+                else super.onGetContentRect(mode,view,outRect)
+            }
+        }
+        return super.startActionMode(wrapper,type)
+    }
+
+    fun paintNotes(marks: List<ReaderTarget>) {
+        val rows = org.json.JSONArray()
+        marks.filter { it.endCfi != null }.forEach { rows.put(org.json.JSONArray(listOf(it.cfi,it.endCfi,it.quote))) }
+        savedNotes = rows.toString()
+        if (initialized) evaluateJavascript("window.audilegeSelection?.paint($savedNotes)",null)
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -215,8 +264,16 @@ internal class ReaderPage(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (initialized && paged) post { if (!closed) {
+            sizePageViewport()
             evaluateJavascript("window.audilegePages?.reflow()") { refreshPages() }
         } }
+    }
+
+    private fun sizePageViewport() {
+        if (width <= 0 || height <= 0) return
+        val density = resources.displayMetrics.density
+        evaluateJavascript("document.documentElement.style.setProperty('--audilege-width','${width/density}px');" +
+            "document.documentElement.style.setProperty('--audilege-height','${height/density}px')",null)
     }
 
     fun appearance(style: ReaderStyle) {
@@ -242,8 +299,8 @@ internal class ReaderPage(
             html[data-audilege-pages] { overflow: clip !important; margin: 0 !important; padding: 0 !important; }
             html[data-audilege-pages] body {
                 --page-inset: max(${style.margin}px, calc((100vw - 44rem) / 2));
-                box-sizing: border-box !important; width: 100vw !important; max-width: none !important;
-                height: 100vh !important; min-height: 0 !important; margin: 0 !important;
+                box-sizing: border-box !important; width: var(--audilege-width,100vw) !important; max-width: none !important;
+                height: var(--audilege-height,100vh) !important; min-height: 0 !important; margin: 0 !important;
                 padding: 12px var(--page-inset) !important;
                 column-count: 1 !important; column-fill: auto !important;
                 column-gap: calc(2 * var(--page-inset)) !important;
@@ -258,6 +315,7 @@ internal class ReaderPage(
             ::highlight(audilege-sentence) {
                 ${if (style.underline) "text-decoration: underline 0.14em $markInk;" else "background-color: $mark; color: $markInk;"}
             }
+            ::highlight(audilege-note) { background-color: #f2cd72; color: #24211a; }
             $face
         """.trimIndent()
         settings.textZoom = (style.size * resources.configuration.fontScale).toInt().coerceIn(50, 500)
@@ -506,9 +564,14 @@ internal class Narration(
         else attach { current -> current.setDataSource(context, Uri.parse(stream.url.toString()), stream.headers) }
     }
 
-    private fun attachRemote(create: () -> AirPlayTrack) {
+    private suspend fun attachRemote(create: () -> AirPlayTrack) {
         closePlayer()
+        val last = timeline.lastUniqueAudioCue()
         remote = create()
+        if (last != null && !nextSectionUsesAudio(audio)) {
+            remote?.verifyTail = true
+            waitForTrackEndAt = last
+        }
         remote?.setTone(tone)
         prepared = true
         remote?.seek(startMs, clock.mediaEnd(index), wantsPlayback, tempo)
@@ -594,6 +657,16 @@ internal class Narration(
         return if (at < 0) null else clock.elapsed(at, cues[at].start)
     }
 
+    fun offsetInCueMs(at: TrackProgress): Int =
+        (at.elapsedMs - clock.elapsed(index, timeline.cue.start)).coerceIn(0, timeline.cue.end - timeline.cue.start)
+
+    fun sentenceStart(positionMs: Int, groups: Map<String, String>): Int? {
+        var index = clock.point(positionMs).index
+        val group = groups[cues[index].fragment] ?: return null
+        while (index > 0 && groups[cues[index - 1].fragment] == group) index--
+        return clock.elapsed(index, cues[index].start)
+    }
+
     /** Returns true when the new chapter time needs another media source. */
     fun seek(elapsedMs: Int): Boolean {
         val point = clock.point(elapsedMs)
@@ -617,7 +690,8 @@ internal class Narration(
         val position = remote?.currentPosition ?: player?.currentPosition ?: return false
         val completed = remote?.ended ?: ended
         ended = false
-        when (timeline.advance(position, completed, waitForTrackEndAt)) {
+        val waitAt = if (remote != null && remote?.keepTail != true) null else waitForTrackEndAt
+        when (timeline.advance(position, completed, waitAt)) {
             CueAdvance.FINISHED -> {
                 finished = true
                 setPlaying(false, tempo)

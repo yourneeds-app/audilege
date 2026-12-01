@@ -1,0 +1,7 @@
+<resources>
+    <string name="podcast_guide">Kapitel und Transkript</string>
+    <string name="podcast_guide_retry">Episodendaten konnten nicht geladen werden. Erneut versuchen</string>
+    <string name="podcast_chapters">Kapitel</string>
+    <string name="podcast_transcript">Transkript</string>
+    <string name="podcast_search_transcript">Transkript durchsuchen</string>
+</resources>

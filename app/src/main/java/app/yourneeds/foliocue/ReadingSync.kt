@@ -73,7 +73,16 @@ internal fun samePosition(a: JSONObject?, b: JSONObject?): Boolean =
 private fun sameNarration(server: JSONObject, candidate: JSONObject): Boolean =
     candidate.optString("source") == "narration" && candidate.valueOf("mediaOverlayFragment") != null &&
         server.valueOf("mediaOverlayFragment") == candidate.valueOf("mediaOverlayFragment") &&
-        comparable(server, "mediaOverlaySectionIndex") == comparable(candidate, "mediaOverlaySectionIndex")
+        comparable(server, "mediaOverlaySectionIndex") == comparable(candidate, "mediaOverlaySectionIndex") &&
+        matchingAudioTime(server, candidate)
+
+private fun matchingAudioTime(server: JSONObject, candidate: JSONObject): Boolean {
+    val wanted = candidate.optDouble("positionSeconds")
+    if (!wanted.isFinite()) return true
+    val saved = server.optDouble("positionSeconds")
+    if (!saved.isFinite()) return !server.has("resumeMode") // Some older servers provide only a fragment.
+    return kotlin.math.abs(saved - wanted) <= .001
+}
 
 internal fun serverHasCandidate(server: JSONObject, candidate: JSONObject): Boolean {
     val serverPercent = server.optDouble("percentage")
@@ -140,6 +149,7 @@ internal class ReadingSync private constructor(
         private set
     @Volatile private var conflict = false
     @Volatile private var unavailable = false
+    private var openingSnapshot: JSONObject? = null
     val local get() = pending ?: baseline
     val resume get() = pending ?: remote
     val localChangedAt: Long get() = preferences.getLong(timeKey, 0L).takeIf { it > 0 }
@@ -155,7 +165,9 @@ internal class ReadingSync private constructor(
     init { receiveInitial(initial) }
 
     @Synchronized private fun receiveInitial(initial: JSONObject?) {
-        if (initial == null) return
+        // The player and reader can attach to the same OpenBook after playback has already synced.
+        if (initial == null || initial === openingSnapshot) return
+        openingSnapshot = initial
         unavailable = false
         remote = initial
         if (pending == null) {
@@ -311,7 +323,8 @@ internal enum class SyncState(val label: Int) {
     Synced(R.string.sync_status), Pending(R.string.sync_pending), Conflict(R.string.sync_conflict), Unavailable(R.string.sync_unavailable),
 }
 
-internal fun Publication.progressPayload(chapter: Int, cfi: String?, anchor: String?, fraction: Double, narration: Boolean, mode: Mode? = null): JSONObject? {
+internal fun Publication.progressPayload(chapter: Int, cfi: String?, anchor: String?, fraction: Double, narration: Boolean, mode: Mode? = null,
+                                         cueOffsetMs: Int = 0): JSONObject? {
     if (chapter !in spine.indices || (cfi == null && (anchor == null || !narration)) || !fraction.isFinite()) return null
     val percentage = (100.0 * (chapter + fraction.coerceIn(0.0, 1.0)) / spine.size).coerceIn(0.0, 100.0)
     val payload = JSONObject().put("source", if (narration) "narration" else "text").put("percentage", percentage)
@@ -321,7 +334,8 @@ internal fun Publication.progressPayload(chapter: Int, cfi: String?, anchor: Str
     if (narration && anchor != null) {
         payload.put("mediaOverlayFragment", "${spine[chapter].path}#$anchor")
         payload.put("mediaOverlaySectionIndex", chapter)
-        payload.put("positionSeconds", narrationSeconds(chapter, anchor) ?: JSONObject.NULL)
+        val seconds = narrationSeconds(chapter, anchor)?.let { it + cueOffsetMs.coerceAtLeast(0) / 1000.0 }
+        payload.put("positionSeconds", seconds ?: JSONObject.NULL)
     }
     return payload
 }

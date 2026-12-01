@@ -37,4 +37,11 @@ class ReaderToolsTest {
         assertEquals("s1", narrationAnchor(root, "/4/2/2/1:2", setOf("s1")))
         assertNull(narrationAnchor(root, "/4/999/1:0", setOf("s1")))
     }
+
+    @Test fun footnotePopupResolvesChildMarkersWithoutTreatingChapterLinksAsNotes() {
+        val root = page("<h2 id='chapter'>Fictional example</h2><aside role='doc-footnote'><span id='fn1'>Example note</span></aside>")
+        assertEquals("Example note",footnoteText(root,"fn1"))
+        assertNull(footnoteText(root,"chapter"))
+        assertNull(footnoteText(root,"absent"))
+    }
 }

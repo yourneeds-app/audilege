@@ -55,7 +55,7 @@ internal class PodcastDownloadJob : JobService() {
                         val destination = File(folder, keyOf("${episode.url}#$fileId") + ".epub")
                         if (!destination.exists()) {
                             try {
-                                catalog.downloadPodcast(fileId, destination, network, ::checkTransfer)
+                                catalog.downloadPodcast(fileId, destination, network, bookId.takeIf { episode.hasPodcastGuide }, ::checkTransfer)
                             } catch (_: FileAlreadyExistsException) {
                                 // The episode was saved manually during the automatic download.
                             } catch (cancel: CancellationException) {

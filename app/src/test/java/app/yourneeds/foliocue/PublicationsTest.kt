@@ -112,6 +112,7 @@ class PublicationsTest {
         val payload = online.progressPayload(0, "/4/2/2/1:2", "the", 0.25, true)!!
         assertEquals(0.0, payload.getDouble("positionSeconds"), 0.0001)
         assertEquals(0.04, online.narrationSeconds(0, "book")!!, 0.0001)
+        assertEquals(.54, online.progressPayload(0, null, "book", .75, true, Mode.Follow, 500)!!.getDouble("positionSeconds"), .0001)
         assertEquals("epubcfi(/6/2!/4/2/2/1:2)", payload.getString("cfi"))
         assertEquals("OPS/text/one.xhtml#the", payload.getString("mediaOverlayFragment"))
         assertEquals(ReadingPlace(0, null, "the"), payload.place(online, Mode.Follow))
@@ -136,5 +137,17 @@ class PublicationsTest {
         assertEquals("/4/2/2/1:3", positions["word"])
         assertEquals(positions["word"], positions["outer"])
         assertEquals("/4/4", positions["image"])
+    }
+
+    @Test fun sentenceBoundariesPreferEpubGroupsAndHandleOverlaysWithOnlyWordIds() {
+        val root = xml("""<html lang="de" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+            <p><span id="one">So</span> <b id="two">geht es.</b> <span id="three">Jetzt!</span></p>
+            <p epub:type="storyteller:sentence-span"><b id="a">A.</b> <b id="b">B.</b></p></body></html>""".byteInputStream())
+        val groups = mutableMapOf<String,String>()
+        narrationLocations(root, setOf("one", "two", "three", "a", "b"), groups)
+        assertEquals(5, groups.size)
+        assertEquals(groups["one"], groups["two"])
+        assertFalse(groups["two"] == groups["three"])
+        assertEquals(groups["a"], groups["b"])
     }
 }

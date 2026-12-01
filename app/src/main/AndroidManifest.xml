@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <queries>
+        <package android:name="com.google.android.projection.gearhead"/>
+        <package android:name="com.google.android.gms"/>
+    </queries>
     <application android:label="@string/app" android:icon="@drawable/audilege_launcher"
         android:localeConfig="@xml/locales" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
@@ -23,6 +27,10 @@
         <service android:name=".PodcastDownloadJob" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service android:name=".PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc"/>
+        <service android:name=".CarBrowserService" android:exported="true">
+            <intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter>
+        </service>
         <service android:name=".AudilegeRouteProviderService"
             android:enabled="@bool/system_audio_routes"
             tools:targetApi="r"
@@ -38,6 +46,10 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH"/>
+                <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>
     </application>

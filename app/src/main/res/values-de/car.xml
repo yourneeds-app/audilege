@@ -1,0 +1,6 @@
+<resources>
+    <string name="car_resume">Weiterhören</string>
+    <string name="car_downloads">Downloads</string>
+    <string name="car_queue">Als Nächstes</string>
+    <string name="car_unavailable">Dieser Titel konnte nicht abgespielt werden.</string>
+</resources>

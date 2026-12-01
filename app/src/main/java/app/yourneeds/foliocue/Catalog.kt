@@ -58,9 +58,10 @@ internal data class CatalogEntry(
     val series: String = "", val volume: String = "", val companionId: Long? = null,
     val resumeMode: Mode? = null, val resumeChapter: Int? = null, val updated: Long? = null,
     val coverRevision: String = "",
-    val podcastCover: PodcastCover? = null,
+    val podcastCover: PodcastCover? = null, val hasPodcastGuide: Boolean = false,
 )
-internal data class CatalogPage(val entries: List<CatalogEntry>, val next: URI?)
+internal data class CatalogFeatures(val queue: Boolean, val bookmarks: Boolean, val annotations: Boolean)
+internal data class CatalogPage(val entries: List<CatalogEntry>, val next: URI?, val features: CatalogFeatures? = null)
 internal class CatalogAccessException(val messageId: Int) : IllegalStateException()
 internal interface LibraryCatalog {
     fun page(url: URI): CatalogPage

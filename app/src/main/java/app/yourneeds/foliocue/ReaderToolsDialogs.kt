@@ -12,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -83,13 +84,36 @@ internal fun ReaderSearchDialog(book: Publication, open: (ReaderTarget) -> Unit,
 
 @Composable
 internal fun ReaderBookmarksDialog(book: Publication, marks: List<ReaderTarget>, add: () -> Unit,
-    open: (ReaderTarget) -> Unit, remove: (ReaderTarget) -> Unit, pending: Boolean, retry: () -> Unit, dismiss: () -> Unit) {
+    open: (ReaderTarget) -> Unit, remove: (ReaderTarget) -> Unit, edit: (ReaderTarget,String) -> Unit,
+    hear: (ReaderTarget) -> Unit, pending: Boolean, retry: () -> Unit, dismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportError by remember { mutableStateOf(false) }
+    val export = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            val text = marks.filter { it.quote.isNotEmpty() }.sortedBy { it.chapter }.joinToString("\n\n") { mark ->
+                val path = book.spine.getOrNull(mark.chapter)?.path
+                val chapter = book.contents.firstOrNull { it.path == path }?.label ?: (mark.chapter + 1).toString()
+                listOf(chapter, mark.quote, mark.note).filter(String::isNotBlank).joinToString("\n")
+            }
+            scope.launch {
+                exportError = withContext(Dispatchers.IO) { runCatching {
+                    requireNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(book.title + "\n\n" + text) }
+                }.isFailure }
+            }
+        }
+    }
     AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.reader_bookmarks)) },
         confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.close)) } },
         text = {
             AppVolumeFeedback()
             Column {
                 TextButton(onClick = add) { Text(stringResource(R.string.reader_add_mark)) }
+                if (marks.any { it.quote.isNotEmpty() }) TextButton(onClick = {
+                    export.launch(book.title + ".txt")
+                }) { Text(stringResource(R.string.reader_export_notes)) }
+                if (exportError) Text(stringResource(R.string.reader_export_failed))
                 if (pending) TextButton(onClick = retry) { Text(stringResource(R.string.reader_marks_retry)) }
                 if (marks.isEmpty()) Text(stringResource(R.string.reader_no_marks))
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
@@ -98,8 +122,20 @@ internal fun ReaderBookmarksDialog(book: Publication, marks: List<ReaderTarget>,
                             TextButton(onClick = { open(mark) }) {
                                 Column(Modifier.fillMaxWidth()) {
                                     Text(chapterName(book, mark.chapter), style = MaterialTheme.typography.labelMedium)
-                                    if (mark.label.isNotBlank()) Text(mark.label, color = MaterialTheme.colorScheme.onSurface)
+                                    if (mark.label.isNotBlank()) Text(mark.quote.ifBlank { mark.label }, color = MaterialTheme.colorScheme.onSurface,maxLines = 4)
                                 }
+                            }
+                            if (mark.quote.isNotBlank()) {
+                                var editing by remember(mark.syncKey,mark.note) { mutableStateOf(false) }
+                                var draft by remember(mark.syncKey,mark.note) { mutableStateOf(mark.note) }
+                                if (editing) {
+                                    OutlinedTextField(draft,{ if (it.length <= 4000) draft = it },label = { Text(stringResource(R.string.reader_note)) })
+                                    TextButton(onClick = { edit(mark,draft.trim()); editing = false }) { Text(stringResource(R.string.reader_save_note)) }
+                                } else {
+                                    if (mark.note.isNotEmpty()) Text(mark.note)
+                                    TextButton(onClick = { editing = true }) { Text(stringResource(R.string.reader_edit_note)) }
+                                }
+                                if (!mark.anchor.isNullOrBlank()) TextButton(onClick = { hear(mark) }) { Text(stringResource(R.string.reader_hear_here)) }
                             }
                             TextButton(onClick = { remove(mark) }) { Text(stringResource(R.string.reader_remove_mark)) }
                             HorizontalDivider()

@@ -1,0 +1,6 @@
+<resources>
+    <string name="lookup_de">Deutsche Bedeutungen</string>
+    <string name="lookup_back">Zurück zum Buch</string>
+    <string name="lookup_error">Wörterbuch nicht verfügbar.</string>
+    <string name="lookup_empty">Kein Eintrag in diesem Wörterbuch.</string>
+</resources>

@@ -1,0 +1,6 @@
+<resources>
+    <string name="lookup_de">German definitions</string>
+    <string name="lookup_back">Back to book</string>
+    <string name="lookup_error">Dictionary unavailable.</string>
+    <string name="lookup_empty">No entry in this dictionary.</string>
+</resources>

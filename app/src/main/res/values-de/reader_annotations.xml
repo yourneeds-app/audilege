@@ -1,0 +1,12 @@
+<resources>
+    <string name="reader_extend_range">Auswahl erweitern</string>
+    <string name="reader_select_end">Tippe auf das letzte Wort der Passage.</string>
+    <string name="reader_footnote">Fußnote</string>
+    <string name="reader_lookup_word">Nachschlagen</string>
+    <string name="reader_highlight_selection">Markieren</string>
+    <string name="reader_note">Notiz</string>
+    <string name="reader_save_note">Speichern</string>
+    <string name="reader_edit_note">Notiz bearbeiten</string>
+    <string name="reader_export_notes">Notizen exportieren</string>
+    <string name="reader_export_failed">Datei konnte nicht gespeichert werden.</string>
+</resources>
