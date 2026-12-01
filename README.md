@@ -73,6 +73,7 @@ Open the project in Android Studio with JDK 17 or 21, Android SDK 35, and Gradle
 
 ```sh
 gradle testDebugUnitTest assembleDebug lintDebug
+node --test app/src/test/js/reader-pages.test.js
 ```
 
 - [BookOrbit OPDS documentation](https://bookorbit.app/opds/)
