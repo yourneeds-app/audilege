@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withResumed
 import org.json.JSONObject
 import kotlinx.coroutines.withContext
 
@@ -490,7 +491,7 @@ internal fun BookReader(
     LaunchedEffect(file) {
         val leavingSpeaker = mode != Mode.Listen && (playback.outputId != null || playback.connectingOutput != null)
         playback.setListenEligible(mode == Mode.Listen)
-        if (!leavingSpeaker && initialMode != null && mode != Mode.Read) {
+        if (!leavingSpeaker && initialMode != null && mode != Mode.Read) activity.lifecycle.withResumed {
             val active = playback.activeBook?.file == file
             if (!active) startAudio()
             else if (!resumeSession && !playback.playing) {
@@ -751,15 +752,15 @@ internal fun BookReader(
                     val retry = displayed.copy(revision = displayed.revision + 1)
                     if (inspection != null) inspection = retry else location = retry
                 }) { Text(stringResource(R.string.stream_retry)) }
-                if (mode != Mode.Read && sectionAudio == SectionAudio.Failed) {
+                if (sectionAudio == SectionAudio.Failed && (mode == Mode.Follow || findAudio)) {
                     TextButton(onClick = {
                         audioRetry++
                         if (attached && playback.failed) playback.resume()
                     }) { Text(stringResource(R.string.narration_retry)) }
                 } else if (audioError) {
                     Column(Modifier.padding(horizontal = 16.dp)) {
-                        Text(stringResource(R.string.audio_error), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = playback::resume) { Text(stringResource(R.string.narration_retry)) }
+                        Text(stringResource(playback.failureMessage ?: R.string.audio_error), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = playback::resume) { Text(stringResource(R.string.retry)) }
                     }
                 } else if (mode == Mode.Listen && jump == null &&
                     (if (attached) playback.noNarration else readyAudio != null && readyAudio.index == null)) {

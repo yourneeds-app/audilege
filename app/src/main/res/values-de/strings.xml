@@ -21,6 +21,8 @@
     <string name="setup_error">Prüfe die Serveradresse und ob OPDS aktiviert ist.</string>
     <string name="book_error">Die Datei konnte nicht als EPUB geöffnet werden.</string>
     <string name="audio_error">Das Kapitel konnte nicht abgespielt werden.</string>
+    <string name="audio_focus_unavailable">Android kann die Audioausgabe gerade nicht freigeben.</string>
+    <string name="playback_service_unavailable">Android konnte die Wiedergabe gerade nicht starten.</string>
     <string name="catalog_error">Der Katalog konnte nicht geladen werden.</string>
     <string name="contents">Inhalt</string>
     <string name="settings">Ansicht</string>

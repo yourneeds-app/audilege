@@ -617,7 +617,14 @@ internal class Narration(
             suspendCancellableCoroutine<Unit> { ready ->
                 current.setOnPreparedListener { if (ready.isActive) ready.resume(Unit) }
                 current.setOnErrorListener { _, what, extra ->
-                    if (ready.isActive) ready.resumeWithException(IllegalStateException("Audio $what/$extra"))
+                    if (ready.isActive) {
+                        val failure = when (extra) {
+                            MediaPlayer.MEDIA_ERROR_IO, MediaPlayer.MEDIA_ERROR_TIMED_OUT ->
+                                java.io.IOException("Audio $what/$extra")
+                            else -> IllegalStateException("Audio $what/$extra")
+                        }
+                        ready.resumeWithException(failure)
+                    }
                     true
                 }
                 current.prepareAsync()

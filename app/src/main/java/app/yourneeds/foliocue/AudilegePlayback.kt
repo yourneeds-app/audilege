@@ -55,8 +55,9 @@ internal object AudilegePlayback {
         private set
     var loading by mutableStateOf(false)
         private set
-    var failed by mutableStateOf(false)
+    var failureMessage by mutableStateOf<Int?>(null)
         private set
+    val failed get() = failureMessage != null
     var noNarration by mutableStateOf(false)
         private set
     var phraseMarker by mutableStateOf<String?>(null)
@@ -236,13 +237,17 @@ internal object AudilegePlayback {
         journal = prefs?.let { PlaybackJournal(it, book.file, book.online) }
         speed = journal?.rate ?: 1f
         highlightDelay = prefs?.getInt("${keyOf(book.file.absolutePath)}.highlightDelay",0) ?: 0
-        if (!requestFocus()) {
-            failed = true
-            playing = false
+        val focusGranted = requestFocus()
+        if (!focusGranted || !requestService()) {
+            freezeChapter()
+            chapter = index
+            progress = null
+            heldAnchor = anchor
+            requestedChapter = ChapterRequest(index, anchor, resumeSaved, cfi, elapsedMs, serverSeconds, elapsedMs != null)
+            chapterFailure(if (focusGranted) R.string.playback_service_unavailable else R.string.audio_focus_unavailable)
             return
         }
         playing = true
-        if (!requestService()) return
         openChapter(index, anchor, resumeSaved, cfi, elapsedOverride = elapsedMs, serverSeconds = serverSeconds, userJump = elapsedMs != null)
     }
 
@@ -268,7 +273,7 @@ internal object AudilegePlayback {
         marker = null
         phraseMarker = null
         if (elapsedOverride == null) progress = null
-        failed = false
+        failureMessage = null
         noNarration = false
         loading = true
         chapter = index
@@ -400,8 +405,11 @@ internal object AudilegePlayback {
                 val source = opened.publication.audioStream
                 val path = engine.audio
                 if (source != null) {
-                    val stream = withContext(Dispatchers.IO) { source(path) }
-                    engine.attach(stream) { source(path) }
+                    suspend fun openStream() {
+                        val stream = withContext(Dispatchers.IO) { source(path) }
+                        engine.attach(stream) { source(path) }
+                    }
+                    if (outputId == null) retryStreamOpen(::openStream) else openStream()
                 } else {
                     val part = File.createTempFile("audilege-audio-", ".part", ctx.cacheDir)
                     var retained = false
@@ -434,8 +442,8 @@ internal object AudilegePlayback {
         chapterFailure()
     }
 
-    private fun chapterFailure() {
-        failed = true
+    private fun chapterFailure(message: Int = R.string.audio_error) {
+        failureMessage = message
         noNarration = false
         loading = false
         pause()
@@ -462,9 +470,9 @@ internal object AudilegePlayback {
         val opened = activeBook ?: return
         if (playing) return
         queueAdvance?.cancel()
-        if (!requestFocus()) { failed = true; return }
+        if (!requestFocus()) { failureMessage = R.string.audio_focus_unavailable; return }
+        if (!requestService()) { chapterFailure(R.string.playback_service_unavailable); return }
         playing = true
-        if (!requestService()) return
         if (connectingOutput != null || switchingToPhone || chapterSearch?.isActive == true) {
             if (rewindOnPlay) requestedChapter?.let { request ->
                 request.elapsed?.let { requestedChapter = request.copy(elapsed = resumePosition(it)) }
@@ -610,7 +618,7 @@ internal object AudilegePlayback {
         chapterSearch?.cancel()
         narration?.setPlaying(false, speed)
         loading = true
-        failed = false
+        failureMessage = null
         chapterSearch = scope.launch {
             try {
                 val target = withContext(Dispatchers.IO) { book.findNarratedSection(start, direction) }
@@ -788,7 +796,7 @@ internal object AudilegePlayback {
         previousPosition = null
         startPending = false
         playing = false
-        failed = false
+        failureMessage = null
         noNarration = false
         loading = false
         marker = null
@@ -829,7 +837,6 @@ internal object AudilegePlayback {
             startPending = true
             return true
         } catch (_: IllegalStateException) {
-            onFailure()
             return false
         }
     }

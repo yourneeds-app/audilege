@@ -21,6 +21,8 @@
     <string name="setup_error">Check the server address and make sure OPDS is enabled.</string>
     <string name="book_error">Could not open the file as an EPUB.</string>
     <string name="audio_error">This chapter could not be played.</string>
+    <string name="audio_focus_unavailable">Android cannot grant audio focus right now.</string>
+    <string name="playback_service_unavailable">Android could not start playback right now.</string>
     <string name="catalog_error">Could not load the catalog.</string>
     <string name="contents">Contents</string>
     <string name="settings">Appearance</string>
