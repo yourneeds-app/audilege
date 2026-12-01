@@ -38,5 +38,21 @@ for (const width of [360, 640]) {
         assert.equal(pages.turn(1), false);
         assert.equal(pages.turn(-1), true);
         assert.equal(shift, -9 * width);
+
+        // Showing the toolbars changes page geometry in several steps. A saved word
+        // must still identify the same passage after every intermediate layout.
+        let wordPage = 7;
+        const bookmark = {
+            startContainer: { isConnected: true },
+            getClientRects: () => [{ left: wordPage * width + shift + 20 }],
+        };
+        pages.reveal(bookmark);
+        for (const nextPage of [8, 9, 7]) {
+            wordPage = nextPage;
+            pages.beforeStyle();
+            pages.reflow();
+            assert.equal(shift, -wordPage * width);
+            assert.equal(pages.readingRange(), bookmark);
+        }
     });
 }

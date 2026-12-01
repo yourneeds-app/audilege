@@ -432,7 +432,7 @@ internal class ReaderPage(
             (() => {
                 const marker = document.getElementById($marker);
                 const content = document.body.getBoundingClientRect();
-                let range;
+                let range = !marker && $paged && window.audilegePages && window.audilegePages.readingRange();
                 const left = Math.max(5, ($paged ? 0 : content.left) + parseFloat(getComputedStyle(document.body).paddingLeft || '0') + 6);
                 for (let y = 20; !marker && !range && y < Math.min(innerHeight, 180); y += 9) {
                     for (const x of [left, left + 40, left + 100, innerWidth / 2]) {

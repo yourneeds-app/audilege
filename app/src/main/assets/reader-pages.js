@@ -15,22 +15,34 @@
         const x = parseFloat(getComputedStyle(document.body).paddingLeft) + 2;
         for (let y = 12; y < height; y += 8) {
             const range = document.caretRangeFromPoint(x, y);
-            if (range && range.startContainer.nodeType === Node.TEXT_NODE &&
-                Math.abs(range.getBoundingClientRect().top - y) < 24) return range;
+            if (range && range.startContainer.nodeType === Node.TEXT_NODE && range.startContainer.textContent.trim()) {
+                const rect = range.getBoundingClientRect();
+                if (rect.left >= 0 && rect.left < stride() && Math.abs(rect.top - y) < 24) return range;
+            }
         }
         const element = document.elementFromPoint((viewport ? viewport.width : innerWidth) / 2, height / 2);
         return element && element !== document.body && document.body.contains(element) ? element : null;
     };
-    function show(page) {
+    function moveTo(page) {
         index = Math.max(0, Math.min(pageCount - 1, page));
         document.body.style.setProperty('--audilege-page-x', (-index * stride()) + 'px');
         window.scrollTo(0, 0);
+    }
+    function show(page) {
+        moveTo(page);
         anchor = firstText();
     }
     function reveal(target) {
         if (!target) return;
         const rect = target.getClientRects()[0];
-        if (rect) show(index + Math.floor((rect.left + 1) / stride()));
+        if (rect) {
+            moveTo(index + Math.floor((rect.left + 1) / stride()));
+            anchor = target;
+        }
+    }
+    function readingRange() {
+        if (!active() || !anchor || !anchor.startContainer || !anchor.startContainer.isConnected) return null;
+        return anchor;
     }
     function reflow() {
         if (!active()) return;
@@ -65,8 +77,8 @@
         else document.documentElement.removeAttribute('data-audilege-pages');
     }
     window.audilegePages = {
-        active, setPaged, show, reveal, reflow,
-        beforeStyle() { anchor = firstText() || anchor; },
+        active, setPaged, show, reveal, reflow, readingRange,
+        beforeStyle() { if (!active() || !anchor) anchor = firstText(); },
         restoreScroll() {
             if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - 12);
             index = 0;
