@@ -4,16 +4,18 @@
     let index = 0;
     let anchor = null;
     const active = () => document.documentElement.hasAttribute('data-audilege-pages');
-    const stride = () => Math.max(1, document.documentElement.clientWidth);
+    const stride = () => Math.max(1, document.body.offsetWidth);
     const count = () => Math.max(1, Math.round(document.body.scrollWidth / stride()));
     const firstText = () => {
+        const viewport = window.visualViewport;
+        const height = viewport?.height || innerHeight;
         const x = parseFloat(getComputedStyle(document.body).paddingLeft) + 2;
-        for (let y = 12; y < innerHeight; y += 8) {
+        for (let y = 12; y < height; y += 8) {
             const range = document.caretRangeFromPoint(x, y);
             if (range?.startContainer.nodeType === Node.TEXT_NODE &&
                 Math.abs(range.getBoundingClientRect().top - y) < 24) return range;
         }
-        const element = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+        const element = document.elementFromPoint((viewport?.width || innerWidth) / 2, height / 2);
         return element && element !== document.body && document.body.contains(element) ? element : null;
     };
     function show(page) {
@@ -51,6 +53,6 @@
             return true;
         }
     };
-    window.addEventListener('resize', reflow);
+    // ReaderPage reflows after supplying the measured WebView width and height together.
     document.fonts?.addEventListener('loadingdone', reflow);
 })();

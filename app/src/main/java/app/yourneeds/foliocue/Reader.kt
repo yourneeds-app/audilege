@@ -40,6 +40,8 @@ internal class ReaderPage(
     private val position: (Int) -> Unit,
 ) : WebView(context) {
     private val host = "${UUID.randomUUID()}.$BOOK_HOST"
+    private var documentReady = false
+    private var restoreOnLayout = false
     private var initialized = false
     private var touchScrolling = false
     private var followAudio = true
@@ -140,20 +142,10 @@ internal class ReaderPage(
                 evaluateJavascript(context.assets.open("reader-phrases.js").bufferedReader().use { it.readText() }, null)
                 evaluateJavascript(context.assets.open("reader-highlight.js").bufferedReader().use { it.readText() }, null)
                 submittedMark = null
-                sizePageViewport()
+                documentReady = true
+                restoreOnLayout = true
                 applyAppearance()
-                postVisualStateCallback(0, object : VisualStateCallback() {
-                    override fun onComplete(requestId: Long) {
-                        navigateToStart()
-                        initialized = true
-                        evaluateJavascript("window.audilegeSelection?.paint($savedNotes)",null)
-                        timedIds?.let { (words, pauses) -> timedWords(words, pauses) }
-                        onReadingActivity()
-                        flushHighlight()
-                        readyToShow?.invoke()
-                        readyToShow = null
-                    }
-                })
+                layoutPage()
             }
         }
         loadUrl(Uri.Builder().scheme("https").authority(host).path("/${chapter.path}").build().toString())
@@ -263,17 +255,32 @@ internal class ReaderPage(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (initialized && paged) post { if (!closed) {
-            sizePageViewport()
-            evaluateJavascript("window.audilegePages?.reflow()") { refreshPages() }
-        } }
+        layoutPage()
     }
 
-    private fun sizePageViewport() {
-        if (width <= 0 || height <= 0) return
+    private fun layoutPage() {
+        if (!documentReady || closed || width <= 0 || height <= 0) return
         val density = resources.displayMetrics.density
-        evaluateJavascript("document.documentElement.style.setProperty('--audilege-width','${width/density}px');" +
-            "document.documentElement.style.setProperty('--audilege-height','${height/density}px')",null)
+        evaluateJavascript("""
+            document.documentElement.style.setProperty('--audilege-width', '${width / density}px');
+            document.documentElement.style.setProperty('--audilege-height', '${height / density}px');
+            window.audilegePages?.reflow();
+        """.trimIndent()) { if (initialized) refreshPages() }
+        if (!restoreOnLayout) return
+        restoreOnLayout = false
+        postVisualStateCallback(0, object : VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (closed) return
+                navigateToStart()
+                initialized = true
+                evaluateJavascript("window.audilegeSelection?.paint($savedNotes)", null)
+                timedIds?.let { (words, pauses) -> timedWords(words, pauses) }
+                onReadingActivity()
+                flushHighlight()
+                readyToShow?.invoke()
+                readyToShow = null
+            }
+        })
     }
 
     fun appearance(style: ReaderStyle) {
@@ -296,18 +303,21 @@ internal class ReaderPage(
             body :is(p,li,blockquote), body { line-height: ${style.lineSpacing} !important; }
             body :is(p,span,div,section,h1,h2,h3,h4,li,blockquote) { color: inherit !important; }
             img { max-width: 100%; height: auto; }
-            html[data-audilege-pages] { overflow: clip !important; margin: 0 !important; padding: 0 !important; }
+            html[data-audilege-pages], html[data-audilege-pages] body {
+                box-sizing: border-box !important; width: var(--audilege-width, 100vw) !important;
+                height: var(--audilege-height, 100vh) !important; min-height: 0 !important;
+                max-width: none !important; max-height: none !important; margin: 0 !important;
+            }
+            html[data-audilege-pages] { overflow: clip !important; padding: 0 !important; }
             html[data-audilege-pages] body {
-                --page-inset: max(${style.margin}px, calc((100vw - 44rem) / 2));
-                box-sizing: border-box !important; width: var(--audilege-width,100vw) !important; max-width: none !important;
-                height: var(--audilege-height,100vh) !important; min-height: 0 !important; margin: 0 !important;
+                --page-inset: max(${style.margin}px, calc((var(--audilege-width, 100vw) - 44rem) / 2));
                 padding: 12px var(--page-inset) !important;
                 column-count: 1 !important; column-fill: auto !important;
                 column-gap: calc(2 * var(--page-inset)) !important;
                 transform: translateX(var(--audilege-page-x, 0px)) !important;
                 overflow: visible !important; touch-action: pan-y;
             }
-            html[data-audilege-pages] body :is(img,svg,video) { max-height: calc(100vh - 24px) !important; object-fit: contain; }
+            html[data-audilege-pages] body :is(img,svg,video) { max-height: calc(var(--audilege-height, 100vh) - 24px) !important; object-fit: contain; }
             .foliocue-current {
                 $paint border-radius: 0.16em;
                 box-decoration-break: clone; -webkit-box-decoration-break: clone;
