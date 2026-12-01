@@ -82,6 +82,8 @@ internal fun appAppearanceColors(accent: Accent): ColorScheme {
 }
 
 /** Select a recognisable hue while ignoring transparent borders, type and incidental saturated pixels. */
+private val artworkColors = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Bitmap, Color>())
+
 private fun artworkColor(bitmap: Bitmap): Color? {
     val votes = DoubleArray(18)
     val sums = Array(18) { DoubleArray(3) }
@@ -119,11 +121,14 @@ internal fun CoverTheme(covers: CoverStore, key: String, sources: List<() -> Inp
     val prefs = LocalContext.current.getSharedPreferences("reader", Context.MODE_PRIVATE)
     val enabled = watchPreference(prefs, setOf("coverAccent")) { prefs.getBoolean("coverAccent", true) }
     val currentSources by rememberUpdatedState(sources)
-    val source by produceState<Color?>(null, enabled, covers, key) {
-        value = null
-        if (enabled) {
+    val source by key(enabled, covers, key) {
+        produceState(if (enabled) covers.cached(key)?.let(artworkColors::get) else null) {
+          if (enabled && value == null) {
             val bitmap = covers.get(key, currentSources)
-            value = bitmap?.let { withContext(Dispatchers.Default) { artworkColor(it) } }
+            if (bitmap != null) value = artworkColors[bitmap] ?: withContext(Dispatchers.Default) {
+                artworkColor(bitmap)?.also { artworkColors[bitmap] = it }
+            }
+          }
         }
     }
     val palette = MaterialTheme.colorScheme

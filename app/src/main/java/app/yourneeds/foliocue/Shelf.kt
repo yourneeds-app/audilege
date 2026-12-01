@@ -328,11 +328,11 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                     InputChip(true, clearFacet, { Text(facetSeries.ifEmpty { facetAuthor.ifEmpty { facetNarrator } }) },
                         trailingIcon = { Icon(Icons.Default.Close, stringResource(R.string.close)) })
                 }
-                if (home && recent.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                if (home && recent.isNotEmpty()) item(key = "home:continue", span = { GridItemSpan(maxLineSpan) }) {
                     ContinueReading(recent, covers, !busy)
                 }
                 val continuingSeries = if (home) series.filter { it.next != null }.take(6) else emptyList()
-                if (continuingSeries.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                if (continuingSeries.isNotEmpty()) item(key = "home:series", span = { GridItemSpan(maxLineSpan) }) {
                     ContinueSeriesRow(continuingSeries, covers, !busy, seeSeries)
                 }
                 if (seriesView) {
@@ -349,7 +349,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                     }
                 }
                 if ((home || podcastView) && query.isBlank() && shows.isNotEmpty() && show == null)
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "podcast:shows", span = { GridItemSpan(maxLineSpan) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(stringResource(if (home) R.string.home_podcasts else R.string.shelf_podcasts), Modifier.weight(1f).semantics { heading() },

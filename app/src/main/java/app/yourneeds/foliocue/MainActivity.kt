@@ -31,6 +31,7 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -123,14 +124,20 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
     var list by rememberSaveable { mutableStateOf(display.getBoolean("shelf.list", false)) }
     var form by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Profile?>(null) }
-    var history by remember { mutableStateOf(listOf<CatalogScreen>()) }
+    val folder = remember(selected) { File(context.filesDir, "books/${selected?.id ?: "local"}") }
+    val snapshot = remember(selected, folder) {
+        ShelfSnapshot.forProfile(folder, keyOf("${selected?.server}\n${selected?.user}\n${selected?.accountLogin}"))
+    }
+    var history by remember(selected) { mutableStateOf(selected?.let { profile ->
+        snapshot.catalog?.let { listOf(CatalogScreen(profile.label, profile.catalog, it)) }
+    }.orEmpty()) }
     var opened by remember { mutableStateOf<OpenBook?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var catalogLoading by remember(selected) { mutableStateOf(false) }
+    var catalogLoading by remember(selected) { mutableStateOf(selected != null && history.isEmpty()) }
+    var manualRefresh by remember(selected) { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Int?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    val folder = remember(selected) { File(context.filesDir, "books/${selected?.id ?: "local"}") }
-    var library by remember(folder) { mutableStateOf(emptyList<OpenBook>()) }
+    var library by remember(snapshot) { mutableStateOf(snapshot.downloads) }
     val podcastDownloadsRevision = watchPreference(display, setOf(PodcastDownloadJob.REVISION)) {
         display.getLong(PodcastDownloadJob.REVISION, 0L)
     }
@@ -143,7 +150,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             folder.listFiles().orEmpty().filter { it.extension == "epub" }
                 .mapNotNull { file -> runCatching { OpenBook(file, Publication(file)) }.getOrNull() }
                 .sortedBy { it.publication.title.lowercase() }
-        }
+        }.also { snapshot.downloads = it }
     }
     LaunchedEffect(playerRequest) {
         if (playerRequest > 0) AudilegePlayback.activeBook?.takeIf { it.file.parentFile == folder }?.let { opened = it }
@@ -316,22 +323,35 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         queueOpen = false
         queueItems = emptyList()
         display.edit().putString("profile",profile?.id).apply()
-        history = emptyList()
         navigate(ShelfTab.Home)
         reload++
     }
     LaunchedEffect(selected, reload) {
         val profile = selected ?: return@LaunchedEffect
-        if (history.isNotEmpty()) return@LaunchedEffect
+        if (reload == 0 && history.isNotEmpty() && snapshot.recentlyFetched()) return@LaunchedEffect
         catalogLoading = true
         try {
-            val page = withContext(Dispatchers.IO) { (catalog ?: from(profile)).page(profile.catalog) }
+            val client = catalog ?: from(profile)
+            if (client is OrbitCatalog && history.isEmpty()) {
+                withContext(Dispatchers.IO) { snapshot.restoreCatalog() }?.let {
+                    history = listOf(CatalogScreen(profile.label, profile.catalog, it))
+                    client.features = it.features
+                }
+            }
+            val page = withContext(Dispatchers.IO) {
+                if (client is OrbitCatalog) {
+                    completeAccountShelf(profile.catalog, client::page).also {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        snapshot.saveCatalog(it)
+                    }
+                } else client.page(profile.catalog)
+            }
             history = listOf(CatalogScreen(profile.label,profile.catalog,page))
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
             problem = (exception as? CatalogAccessException)?.messageId ?: R.string.catalog_error
-        } finally { catalogLoading = false }
+        } finally { catalogLoading = false; manualRefresh = false }
     }
     val importBook = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) perform(R.string.book_error) {
@@ -442,7 +462,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                     }
                     profiles = store.list()
                     select(profile)
-                    history = listOf(CatalogScreen(profile.label,profile.catalog,page))
+                    if (!profile.accountLogin) history = listOf(CatalogScreen(profile.label,profile.catalog,page))
                     form = false
                 }
             }
@@ -475,6 +495,13 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                     else -> localCoverKey(item.file)
                 }, shelfMode = shelfMode)
         }
+        val progressKeys = remember(current?.page, folder) {
+            current?.page?.entries.orEmpty().associateWith { entry ->
+                entry.editionFileId?.let { edition ->
+                    keyOf(File(folder, keyOf("${entry.url}#$edition") + ".epub").absolutePath)
+                }
+            }
+        }
         val remote = current?.page?.entries.orEmpty().map { entry ->
             val shelfMode = readAlongShelfMode(entry.category, selectedCategory)
             val bookId = if (entry.book) entry.url.path.substringAfterLast('/').toLongOrNull() else null
@@ -497,8 +524,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 seriesAction = entry.series.takeIf(String::isNotBlank)?.let { name -> { browseFacet(series = name) } },
                 narrator = entry.narrator, played = entry.played,
                 coverKey = if (shelfMode == Mode.Listen) coverKey(entry) + ":audio" else coverKey(entry), shelfMode = shelfMode,
-                percent = entry.editionFileId?.let { edition ->
-                    val key = keyOf(File(folder,keyOf("${entry.url}#$edition") + ".epub").absolutePath)
+                percent = progressKeys[entry]?.let { key ->
                     val localPercent = readerPrefs.getFloat("$key.shelfPercent", 0f).toDouble()
                     if (readerPrefs.contains("$key.sync.pending") || entry.readingPercent == null ||
                         (localPercent >= 100.0 && readerPrefs.getLong("$key.shelfProgressAt", 0L) > (entry.updated ?: 0L))) {
@@ -523,7 +549,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         val items = (remote + local.filterNot { it.key in duplicateCopies }).distinctBy { it.key }
         val recent = if (tab == ShelfTab.Home && query.isBlank()) key(folder, catalog) {
             val entries = remember(history) { history.flatMap { it.page.entries } }
-            continueReadingBooks(readerPrefs, display, streams, folder, library, entries, selected, orbit, reload, ::cover) { localBook, entry, mode ->
+            continueReadingBooks(readerPrefs, display, streams, folder, library, entries, selected, orbit, snapshot, reload, ::cover) { localBook, entry, mode ->
                 if (localBook != null) {
                     val local = localDetail(localBook)
                     val detail = if (entry != null) local.copy(entry = entry) else local
@@ -661,6 +687,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                         perform(R.string.profile_remove_error) {
                                             val wasActive = selected?.id == profile.id
                                             if (wasActive) AudilegePlayback.stop()
+                                            ShelfSnapshot.forget(File(context.filesDir, "books/${profile.id}"))
                                             withContext(Dispatchers.IO) {
                                                 removeProfileBooks(File(context.filesDir, "books"), profile.id)
                                                 store.remove(profile)
@@ -673,7 +700,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                         }
                                     }, problem = problem)
                                 else {
-                                    ShelfContent(tab,items,recent,covers,busy, catalogLoading && tab != ShelfTab.Downloads,
+                                    ShelfContent(tab,items,recent,covers,busy, catalogLoading && (manualRefresh || history.isEmpty()) && tab != ShelfTab.Downloads,
                                         if (selectedCategory == "podcast") podcastOrder else shelfSort, {
                                             if (selectedCategory == "podcast") {
                                                 podcastOrder = it; display.edit().putInt("podcast.order",it).apply()
@@ -696,12 +723,12 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                                 if (history.size > 1 && current != null) TextButton(onClick = { history = history.dropLast(1); query = "" },enabled = !busy) {
                                                     Text(stringResource(R.string.back)+" · "+current.title)
                                                 }
-                                                if (busy || (catalogLoading && tab != ShelfTab.Downloads)) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                                if (busy || (catalogLoading && history.isEmpty() && tab != ShelfTab.Downloads)) LinearProgressIndicator(Modifier.fillMaxWidth())
                                                 if (tab != ShelfTab.Downloads && detail == null) problem?.let { message ->
                                                     Text(stringResource(message),color = MaterialTheme.colorScheme.error)
                                                     TextButton(onClick = {
                                                         if (message == R.string.session_expired) profileForm(selected)
-                                                        else { problem = null; history = emptyList(); reload++ }
+                                                        else { problem = null; reload++ }
                                                     },enabled = !busy) { Text(stringResource(R.string.retry)) }
                                                 }
                                             }
@@ -723,7 +750,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                             storageRevision++
                                             if (tab != ShelfTab.Downloads && selected != null && !catalogLoading && !busy) {
                                                 problem = null
-                                                history = emptyList()
+                                                manualRefresh = true
                                                 reload++
                                             }
                                         })

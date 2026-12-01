@@ -11,6 +11,7 @@ import java.io.InputStream
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -86,18 +87,26 @@ private fun collectEditions(
 @Composable
 internal fun continueReadingBooks(
     reader: SharedPreferences, display: SharedPreferences, streams: SharedPreferences?, folder: File,
-    library: List<OpenBook>, pages: List<CatalogEntry>, profile: Profile?, orbit: OrbitCatalog?, reload: Int,
+    library: List<OpenBook>, pages: List<CatalogEntry>, profile: Profile?, orbit: OrbitCatalog?, snapshot: ShelfSnapshot, reload: Int,
     cover: (CatalogEntry) -> InputStream?, resume: (OpenBook?, CatalogEntry?, Mode) -> Unit,
 ): List<RecentBook> {
-    var dashboard by remember(orbit) { mutableStateOf<List<CatalogEntry>?>(null) }
+    var dashboard by remember(orbit, snapshot) { mutableStateOf(snapshot.recent) }
     var syncRevision by remember(orbit) { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(orbit, reload, lifecycle, syncRevision) {
         if (orbit == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            try { dashboard = withContext(Dispatchers.IO) { orbit.continueReading() } }
+            try {
+                if (dashboard == null) dashboard = withContext(Dispatchers.IO) { snapshot.restoreRecent() }
+                dashboard = withContext(Dispatchers.IO) {
+                    orbit.continueReading().also {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        snapshot.saveRecent(it)
+                    }
+                }
+            }
             catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { dashboard = null }
+            catch (_: Exception) { /* Keep the last successful dashboard on a temporary failure. */ }
         }
     }
     val editions = remember(folder, library, pages, dashboard, orbit) {
