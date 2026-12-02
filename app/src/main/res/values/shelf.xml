@@ -60,7 +60,7 @@
     <string name="home_last_follow">Last read along</string>
     <string name="home_started">Also in progress</string>
     <string name="home_new">New on your shelf</string>
-    <string name="home_podcasts">Your podcasts</string>
+    <string name="home_podcasts">New podcast episodes</string>
     <string name="shelf_by_series">Series and volume</string>
     <string name="shelf_all_status">Any status</string>
     <string name="shelf_started">Started</string>
@@ -73,4 +73,7 @@
     <string name="queue_first">Move to front</string>
     <string name="queue_remove">Remove</string>
     <string name="statistics_open_period">Open this period</string>
+    <string name="queue_up">Move up</string>
+    <string name="queue_down">Move down</string>
+    <string name="queue_last">Move to end</string>
 </resources>

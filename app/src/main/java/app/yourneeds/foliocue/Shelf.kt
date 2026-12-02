@@ -52,7 +52,7 @@ internal data class ShelfItem(val key: String, val title: String, val author: St
     val bookId: Long? = null, val companionId: Long? = null, val authorAction: (() -> Unit)? = null,
     val seriesAction: (() -> Unit)? = null, val narrator: String = "", val percent: Double = 0.0,
     val played: Boolean = false, val narratorAction: (() -> Unit)? = null, val resume: (() -> Unit)? = null,
-    val coverKey: String = key, val shelfMode: Mode? = null)
+    val coverKey: String = key, val shelfMode: Mode? = null, val modeAction: ((Mode) -> Unit)? = null)
 
 internal data class QueueTitle(val id: Long, val title: String)
 
@@ -126,7 +126,7 @@ internal fun groupedShelf(items: List<ShelfItem>, status: ShelfStatus): List<She
 }
 
 internal data class RecentBook(val item: ShelfItem, val mode: Mode, val chapter: String, val fraction: Float?,
-                              val coverSources: List<() -> InputStream?> = listOf(item.cover))
+                              val coverSources: List<() -> InputStream?> = listOf(item.cover), val remainingSeconds: Long? = null)
 
 @Composable
 internal fun ShelfTabs(tab: ShelfTab, enabled: Boolean, onSelect: (ShelfTab) -> Unit) {
@@ -158,10 +158,10 @@ private fun ContinueReading(books: List<RecentBook>, covers: CoverStore, enabled
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CoverTheme(covers, item.coverKey, lead.coverSources) {
             val accent = MaterialTheme.colorScheme.primary
-            val base = lerp(accent, Color(0xff101d21), .63f)
+            val base = lerp(accent, Color(0xff101d21), .68f)
             Surface(onClick = item.open, enabled = enabled, shape = AudilegeLayout.cardShape,
                 color = base, contentColor = Color.White, modifier = Modifier.fillMaxWidth()) {
-                BoxWithConstraints(Modifier.background(Brush.horizontalGradient(listOf(base, lerp(accent,Color(0xff243430),.56f)))).padding(18.dp)) {
+                BoxWithConstraints(Modifier.background(Brush.horizontalGradient(listOf(base, lerp(accent,Color(0xff14212c),.46f), accent))).padding(18.dp)) {
                     val artWidth = (maxWidth * .26f).coerceAtMost(120.dp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -172,10 +172,10 @@ private fun ContinueReading(books: List<RecentBook>, covers: CoverStore, enabled
                             }
                             Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
                             Text(item.title, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif)
-                            if (item.author.isNotBlank()) Text(item.author, style = MaterialTheme.typography.bodyMedium)
+                            if (item.showTitle.isNotBlank() || item.author.isNotBlank()) Text(item.showTitle.ifBlank { item.author }, style = MaterialTheme.typography.bodyMedium)
                             lead.fraction?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                                 color = Color.White, trackColor = Color.White.copy(alpha = .28f)) }
-                            val location = listOfNotNull(lead.chapter.takeIf(String::isNotBlank), lead.percentLabel()).joinToString(" · ")
+                            val location = listOfNotNull(lead.chapter.takeIf { it.isNotBlank() && item.category != "podcast" }, lead.percentLabel(), lead.remainingSeconds?.takeIf { lead.mode == Mode.Listen }?.let { stringResource(R.string.audio_book_remaining, clockLabel(it*1000)) }).joinToString(" · ")
                             if (location.isNotEmpty()) Text(location, style = MaterialTheme.typography.labelMedium)
                             Surface(modifier = Modifier.padding(top = 6.dp), shape = CircleShape, color = Color(0xffe6efe1), contentColor = Color(0xff1d332d)) {
                                 Text(stringResource(modeAction(lead.mode,true)), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
@@ -184,6 +184,11 @@ private fun ContinueReading(books: List<RecentBook>, covers: CoverStore, enabled
                         BookCover(item.title, covers, item.coverKey, lead.coverSources, Modifier.width(artWidth).aspectRatio(if (lead.mode == Mode.Listen || item.category == "podcast") 1f else .67f), crop = item.category == "podcast")
                     }
                 }
+            }
+        }
+        if (item.category == "audilege" && item.modeAction != null) Row {
+            Mode.entries.filter { it != lead.mode }.forEach { mode ->
+                TextButton(onClick = { item.modeAction.invoke(mode) }, enabled = enabled) { Text(stringResource(mode.label)) }
             }
         }
         if (books.size > 1) {
@@ -214,6 +219,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
     sort: Int, setSort: (Int) -> Unit, category: String, setCategory: (String) -> Unit,
     list: Boolean, setList: (Boolean) -> Unit, openMenu: () -> Unit, more: (() -> Unit)?, seeAll: () -> Unit,
     header: @Composable () -> Unit, empty: @Composable () -> Unit, query: String, setQuery: (String) -> Unit,
+    homeQueue: List<QueueTitle>, openQueue: () -> Unit,
     showKey: String, openPodcasts: (String) -> Unit, browseSeries: (String) -> Unit, seeSeries: () -> Unit, importEpub: () -> Unit,
     facetAuthor: String, facetSeries: String, facetNarrator: String, clearFacet: () -> Unit,
     status: ShelfStatus, setStatus: (ShelfStatus) -> Unit, onRefresh: () -> Unit) {
@@ -344,7 +350,22 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                 if (home && recent.isNotEmpty()) item(key = "home:continue", span = { GridItemSpan(maxLineSpan) }) {
                     ContinueReading(recent, covers, !busy)
                 }
-                val continuingSeries = if (home) series.filter { it.next != null }.take(6) else emptyList()
+                val recentIds = recent.mapNotNull { it.item.bookId }.toSet()
+                val preview = homeQueue.filterNot { it.id in recentIds }.take(3)
+                if (home && preview.isNotEmpty()) item(key = "home:queue", span = { GridItemSpan(maxLineSpan) }) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.queue_title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = openQueue) { Text(stringResource(R.string.shelf_see_all)) }
+                        }
+                        preview.forEach { row ->
+                            val entry = items.firstOrNull { it.bookId == row.id }
+                            TextButton(onClick = entry?.resume ?: entry?.open ?: openQueue, enabled = !busy) { Text(row.title) }
+                        }
+                    }
+                }
+                val excluded = recentIds + preview.map { it.id }
+                val continuingSeries = if (home) series.filter { it.next != null && it.next?.bookId !in excluded }.take(6) else emptyList()
                 if (continuingSeries.isNotEmpty()) item(key = "home:series", span = { GridItemSpan(maxLineSpan) }) {
                     ContinueSeriesRow(continuingSeries, covers, !busy, seeSeries)
                 }
@@ -361,7 +382,9 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                         Text(stringResource(R.string.shelf_no_results), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if ((home || podcastView) && query.isBlank() && shows.isNotEmpty() && show == null)
+                val freshEpisodes = if (home) items.filter { it.category=="podcast" && !it.played && it.percent<100 && it.bookId !in excluded }
+                    .sortedByDescending { it.added }.distinctBy { it.showKey }.take(3) else emptyList()
+                if ((!home || freshEpisodes.isNotEmpty()) && (home || podcastView) && query.isBlank() && shows.isNotEmpty() && show == null)
                     item(key = "podcast:shows", span = { GridItemSpan(maxLineSpan) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -369,16 +392,15 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 if (!podcastView) TextButton(onClick = { openPodcasts("") }) { Text(stringResource(R.string.shelf_see_all)) }
                             }
-                            if (home) shows.take(3).forEach { episode ->
-                                Surface(onClick = { openPodcasts(episode.showKey) }, enabled = !busy,
+                            if (home) freshEpisodes.forEach { episode ->
+                                Surface(onClick = episode.resume ?: episode.open, enabled = !busy,
                                     shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                                     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         BookCover(episode.showTitle, covers, episode.coverKey, episode.cover, Modifier.size(52.dp), crop = true)
                                         Column(Modifier.weight(1f)) {
-                                            Text(episode.showTitle.ifBlank { episode.author }, style = MaterialTheme.typography.titleSmall)
-                                            if (episode.author.isNotBlank() && episode.author != episode.showTitle)
-                                                Text(episode.author, style = MaterialTheme.typography.bodySmall)
+                                            Text(episode.title, style = MaterialTheme.typography.titleSmall)
+                                            Text(episode.showTitle.ifBlank { episode.author }, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
                                 }
@@ -402,7 +424,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                             stringResource(if (list) R.string.shelf_grid else R.string.shelf_list)) }
                     }
                 }
-                if (!seriesView) items(if (home) visible.take(3) else visible, key = { it.key }) { book ->
+                if (!seriesView) items(if (home) visible.filterNot { it.bookId in excluded || it.title == recent.firstOrNull()?.item?.title }.take(3) else visible, key = { it.key }) { book ->
                     LibraryTile(book, covers, list && !home, !busy, book.open)
                 }
                 if (visible.isEmpty() && !seriesView && !busy && !loading && (!home || shows.isEmpty())) item(span = { GridItemSpan(maxLineSpan) }) {

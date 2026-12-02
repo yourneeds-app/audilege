@@ -193,7 +193,9 @@ internal fun continueReadingBooks(
             }
             val item = ShelfItem(artworkKey, title, publication?.author ?: entry?.author.orEmpty(),
                 coverSources.firstOrNull() ?: { null }, { resume(edition.local, entry, mode) },
-                category = if (OfflineBooks.isPodcast(reader, edition.file)) "podcast" else entry?.category.orEmpty())
+                bookId = bookId, showTitle = entry?.showTitle.orEmpty(),
+                category = if (OfflineBooks.isPodcast(reader, edition.file)) "podcast" else entry?.category.orEmpty(),
+                modeAction = { other -> resume(edition.local, entry, other) })
             val showLocalChapter = !serverPosition || reader.getFloat("$id.shelfPercent", -1f) == percent
             val knownChapter = showLocalChapter && (reader.contains("$id.chapter") || reader.contains("$id.shelfChapterIndex"))
             val label = if (knownChapter && reader.getInt("$id.shelfChapterIndex", -1) == index)
@@ -201,7 +203,8 @@ internal fun continueReadingBooks(
             val chapter = if (serverPosition && entry?.resumeChapter != null) stringResource(R.string.shelf_chapter, entry.resumeChapter) else label ?: if (knownChapter && index in 0 until edition.sections)
                 stringResource(R.string.shelf_section, index + 1, edition.sections) else ""
             add(RecentBook(item, mode, chapter, percent?.div(100f) ?:
-                if (index > 0 && edition.sections > 0) index.toFloat() / edition.sections else null, coverSources))
+                if (index > 0 && edition.sections > 0) index.toFloat() / edition.sections else null, coverSources,
+                if (serverPosition) entry?.remainingSeconds else reader.getLong("$id.remainingSeconds",-1).takeIf { it>=0 }))
         }
     }
 }

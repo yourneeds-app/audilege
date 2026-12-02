@@ -336,6 +336,9 @@ internal fun Publication.progressPayload(chapter: Int, cfi: String?, anchor: Str
         payload.put("mediaOverlaySectionIndex", chapter)
         val seconds = narrationSeconds(chapter, anchor)?.let { it + cueOffsetMs.coerceAtLeast(0) / 1000.0 }
         payload.put("positionSeconds", seconds ?: JSONObject.NULL)
+        if (seconds != null) narrationAfter(-1)?.takeIf { it > 0 }?.let {
+            payload.put("remainingSeconds", (it / 1000.0 - seconds).coerceAtLeast(0.0))
+        }
     }
     return payload
 }

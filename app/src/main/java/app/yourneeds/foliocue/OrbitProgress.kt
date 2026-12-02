@@ -11,7 +11,7 @@ internal data class ProgressReceipt(val position: JSONObject, val superseded: Bo
 private val groups = mapOf(
     "text" to mapOf("cfi" to "cfi", "page" to "pageNumber"),
     "narration" to mapOf("seconds" to "positionSeconds", "fragment" to "mediaOverlayFragment",
-        "sectionIndex" to "mediaOverlaySectionIndex"),
+        "sectionIndex" to "mediaOverlaySectionIndex", "remainingSeconds" to "remainingSeconds"),
     "kobo" to mapOf("source" to "koboLocationSource", "type" to "koboLocationType",
         "value" to "koboLocationValue", "contentPercent" to "koboContentSourceProgressPercent"),
 )

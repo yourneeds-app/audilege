@@ -176,13 +176,20 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         }
     } }
     val orbit = catalog as? OrbitCatalog
-    fun updateQueue(action: String? = null, id: Long? = null, remove: Boolean = false) {
+    fun updateQueue(action: String? = null, id: Long? = null, remove: Boolean = false, relative: Long? = null) {
         queueOpen = true
         queueError = false
         perform(R.string.stream_error) {
-            try { queueItems = withContext(Dispatchers.IO) { requireNotNull(orbit).queue(action,id,remove) } }
+            try { queueItems = withContext(Dispatchers.IO) { requireNotNull(orbit).queue(action,id,remove,relative) } }
             catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { queueError = true }
+        }
+    }
+    LaunchedEffect(orbit, orbit?.supportsSharedQueue, tab, reload, queueOpen) {
+        if (orbit?.supportsSharedQueue == true && tab == ShelfTab.Home && !queueOpen) {
+            try { queueItems = withContext(Dispatchers.IO) { orbit.queue() } }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { /* Keep the last queue while offline. */ }
         }
     }
     val streams = remember(orbit, folder) { orbit?.let {
@@ -371,8 +378,9 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         form = true
         problem = null
     }
-    BackHandler(enabled = !form && !busy && opened == null && (statistics || settings || details != null || tab != ShelfTab.Home || history.size > 1)) {
+    BackHandler(enabled = !form && !busy && opened == null && (queueOpen || statistics || settings || details != null || tab != ShelfTab.Home || history.size > 1)) {
         when {
+            queueOpen -> queueOpen = false
             statistics -> statistics = false
             settings -> settings = false
             details != null -> { details = null; problem = null }
@@ -606,7 +614,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                     browseNarrator = { browseFacet(narrator = it) },
                     toggleFinished = toggleFinished,
                     enqueue = d.entry.url.path.substringAfterLast('/').toLongOrNull()
-                        ?.takeIf { orbit?.supportsSharedQueue == true && d.entry.category in setOf("audio","audilege","podcast") }
+                        ?.takeIf { orbit?.supportsSharedQueue == true }
                         ?.let { id -> { updateQueue("queue",id) } },
                     open = { mode,offline ->
                         if (mode == Mode.Follow && d.onlineBook?.detail?.readAlongBookId != null) showDetails(d.entry, mode)
@@ -643,18 +651,21 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                     })
             }
         }
-        if (queueOpen) QueueDialog(queueItems,busy,queueError,close={ queueOpen=false },
-            retry={ updateQueue() }, promote={ updateQueue("promote",it) }, remove={ updateQueue("queue",it,true) },
+        if (queueOpen) {
+            QueuePage(queueItems,busy,queueError,close={ queueOpen=false },
+            retry={ updateQueue() }, change={ action,id,target -> updateQueue(action,id,action=="queue",target) },
             open={ id ->
                 queueOpen=false
                 scope.launch {
                     try {
-                        val entry = withContext(Dispatchers.IO) { orbit?.companionEntry(id) } ?: return@launch
-                        showDetails(entry, Mode.Listen)
+                        val entry = withContext(Dispatchers.IO) { requireNotNull(orbit?.companionEntry(id)) }
+                        showDetails(entry, entry.resumeMode ?: if (entry.category=="ebook") Mode.Read else if (entry.category=="audilege") Mode.Follow else Mode.Listen)
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) { queueOpen=true;queueError=true }
                 }
             })
+            return@MaterialTheme
+        }
         FolioDrawer(stringResource(R.string.app),listOfNotNull(
             MenuItem(R.string.shelf_start, selected = tab == ShelfTab.Home, icon = R.drawable.shelf_start) { navigate(ShelfTab.Home) },
             MenuItem(R.string.shelf_home, selected = tab == ShelfTab.Library, icon = R.drawable.shelf_book) { navigate(ShelfTab.Library) },
@@ -710,6 +721,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                             if (tab == ShelfTab.Library) libraryCategory = it else category = it
                                             podcastShow = ""
                                         }, list,
+                                        homeQueue = queueItems, openQueue = { updateQueue() },
                                         showKey = podcastShow, openPodcasts = ::openPodcasts,
                                         browseSeries = { browseFacet(series = it) },
                                         seeSeries = { navigate(ShelfTab.Library); libraryCategory = "series" },
@@ -761,7 +773,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                 Box(Modifier.weight(if (split) .52f else 1f)) { renderDetail(detail) }
                             }
                         }
-                        MiniPlayer(covers, readerPrefs) { opened = it }
+                        MiniPlayer(covers, readerPrefs, if (orbit?.supportsSharedQueue == true) ({ updateQueue() }) else null) { opened = it }
                         if (!rail && (detail == null || split)) ShelfTabs(tab,!busy) { navigate(it) }
                     }
                     }

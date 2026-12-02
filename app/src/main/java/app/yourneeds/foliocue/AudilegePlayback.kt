@@ -667,6 +667,7 @@ internal object AudilegePlayback {
                 val next = withContext(Dispatchers.IO) {
                     val queued = online.catalog.queue("queue",online.detail.id,remove = true).firstOrNull() ?: return@withContext null
                     val entry = online.catalog.companionEntry(queued.id) ?: return@withContext null
+                    if (entry.category == "ebook") return@withContext null
                     val detail = online.catalog.details(entry.url)
                     val connection = OnlineBook(online.catalog, detail)
                     val file = File(finished.file.parentFile, keyOf("${entry.url}#${detail.fileId}") + ".epub")
@@ -729,6 +730,7 @@ internal object AudilegePlayback {
                 sync?.remote?.let { remote -> it.putString("$key.audioServer", remote.toString()) }
             }
                 ?.putInt("$key.chapter",chapter)?.putInt("$key.cue.$chapter", engine.index)
+                ?.also { edit -> book.publication.narrationAfter(chapter)?.let { after -> edit.putLong("$key.remainingSeconds", (after + p.durationMs - p.elapsedMs).coerceAtLeast(0)/1000) } }
                 ?.putInt("$key.elapsed.$chapter",p.elapsedMs)
                 ?.putInt("$key.replayUntil.$chapter", replayUntilMs.takeIf { it > p.elapsedMs } ?: 0)
                 ?.putFloat("$key.shelfPercent", if (finishedTitle) 100f else

@@ -10,8 +10,8 @@ android {
         applicationId 'app.yourneeds.foliocue'
         minSdk 28
         targetSdk 35
-        versionCode 68
-        versionName '0.4.60'
+        versionCode 69
+        versionName '0.4.61'
     }
     androidResources { noCompress += 'ald' }
     buildFeatures { compose true }

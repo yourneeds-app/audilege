@@ -58,7 +58,7 @@ internal data class CatalogEntry(
     val series: String = "", val volume: String = "", val companionId: Long? = null,
     val resumeMode: Mode? = null, val resumeChapter: Int? = null, val updated: Long? = null,
     val coverRevision: String = "",
-    val podcastCover: PodcastCover? = null, val hasPodcastGuide: Boolean = false,
+    val podcastCover: PodcastCover? = null, val hasPodcastGuide: Boolean = false, val remainingSeconds: Long? = null,
 )
 internal data class CatalogFeatures(val queue: Boolean, val bookmarks: Boolean, val annotations: Boolean)
 internal data class CatalogPage(val entries: List<CatalogEntry>, val next: URI?, val features: CatalogFeatures? = null)

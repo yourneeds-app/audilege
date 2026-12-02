@@ -71,7 +71,7 @@ internal class ShelfSnapshot(private val folder: File, private val identity: Str
             .put("edition", row.editionFileId).put("primary", row.primaryFileId).put("percent", row.readingPercent)
             .put("category", row.category).put("added", row.added).put("showKey", row.showKey).put("show", row.showTitle)
             .put("narrator", row.narrator).put("played", row.played).put("series", row.series).put("volume", row.volume)
-            .put("companion", row.companionId).put("mode", row.resumeMode?.name).put("chapter", row.resumeChapter)
+            .put("companion", row.companionId).put("mode", row.resumeMode?.name).put("chapter", row.resumeChapter).put("remaining",row.remainingSeconds)
             .put("updated", row.updated).put("coverRevision", row.coverRevision).put("guide", row.hasPodcastGuide)
             .put("subscription", row.podcastCover?.subscriptionId).put("artRevision", row.podcastCover?.revision)
     }))
@@ -87,7 +87,7 @@ internal class ShelfSnapshot(private val folder: File, private val identity: Str
                 category = b.optString("category"), added = number("added"), showKey = b.optString("showKey"),
                 showTitle = b.optString("show"), narrator = b.optString("narrator"), played = b.optBoolean("played"),
                 series = b.optString("series"), volume = b.optString("volume"), companionId = number("companion"),
-                resumeMode = Mode.entries.find { it.name == b.optString("mode") }, resumeChapter = number("chapter")?.toInt(),
+                resumeMode = Mode.entries.find { it.name == b.optString("mode") }, resumeChapter = number("chapter")?.toInt(), remainingSeconds = number("remaining"),
                 updated = number("updated"), coverRevision = b.optString("coverRevision"),
                 podcastCover = number("subscription")?.let { PodcastCover(it, b.opt("artRevision") as? String) },
                 hasPodcastGuide = b.optBoolean("guide"))

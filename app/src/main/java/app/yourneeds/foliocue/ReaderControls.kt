@@ -1,5 +1,7 @@
 package app.yourneeds.foliocue
 
+import androidx.compose.foundation.background
+
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -46,7 +48,7 @@ internal fun PlayerTheme(mode: Mode, colors: ColorScheme, book: Publication, onl
 internal fun ListeningArtwork(
     book: Publication, online: OnlineBook?, file: File, covers: CoverStore, chapter: Int, modifier: Modifier, podcast: Boolean,
 ) {
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .24f), androidx.compose.ui.graphics.Color.Transparent))), contentAlignment = Alignment.Center) {
         val width = minOf((maxHeight * .58f).coerceAtLeast(64.dp), maxWidth * .69f, 360.dp)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = AudilegeLayout.pageInset, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -239,7 +241,7 @@ private fun SleepTimer(modifier: Modifier) {
 }
 
 @Composable
-internal fun MiniPlayer(covers: CoverStore, prefs: android.content.SharedPreferences, onOpen: (OpenBook) -> Unit) {
+internal fun MiniPlayer(covers: CoverStore, prefs: android.content.SharedPreferences, onQueue: (() -> Unit)?, onOpen: (OpenBook) -> Unit) {
     val player = AudilegePlayback
     val book = player.activeBook ?: return
     Surface(modifier = Modifier.padding(horizontal = AudilegeLayout.pageInset, vertical = 4.dp),
@@ -262,6 +264,7 @@ internal fun MiniPlayer(covers: CoverStore, prefs: android.content.SharedPrefere
                     }
                 }
             }
+            if (onQueue != null) IconButton(onClick = onQueue) { Icon(androidx.compose.ui.res.painterResource(R.drawable.shelf_list), stringResource(R.string.queue_title)) }
             PlayControl(player.playing,player.loading,true,false,player::toggle)
             IconButton(onClick = player::stop) { Icon(Icons.Default.Close, stringResource(R.string.close)) }
         }

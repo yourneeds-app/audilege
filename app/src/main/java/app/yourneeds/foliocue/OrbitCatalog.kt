@@ -253,6 +253,7 @@ internal class OrbitCatalog(
                 "read" -> Mode.Read
                 else -> null
             },
+            remainingSeconds = book.optLong("remainingSeconds",-1).takeIf { it>=0 },
             resumeChapter = book.optInt("resumeChapter").takeIf { it > 0 },
             updated = runCatching { java.time.Instant.parse(book.getString("updatedAt")).toEpochMilli() }.getOrNull(),
             showKey = book.optJSONObject("podcast")?.optString("key").orEmpty(),
@@ -344,9 +345,9 @@ internal class OrbitCatalog(
         }
     }
 
-    fun queue(action: String? = null, bookId: Long? = null, remove: Boolean = false): List<QueueTitle> = withSession { token ->
-        val body = action?.let { JSONObject().put("kind", it).put("book", requireNotNull(bookId)).put("remove", remove) }
-        val url = URI(api.toString().removeSuffix("/api/v1") + "/web/player")
+    fun queue(action: String? = null, bookId: Long? = null, remove: Boolean = false, relative: Long? = null): List<QueueTitle> = withSession { token ->
+        val body = action?.let { JSONObject().put("kind", it).put("book", requireNotNull(bookId)).put("remove", remove).put("relative",relative) }
+        val url = URI(api.toString().removeSuffix("/api/v1") + "/web/player?media=all")
         json(url, body, token).getJSONArray("items").objects()
             .filter { it.optString("kind") == "queue" }
             .map { QueueTitle(it.getLong("book"), it.optString("title")) }

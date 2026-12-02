@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import java.io.InputStream
@@ -120,13 +121,19 @@ internal fun CoverTheme(covers: CoverStore, key: String, load: () -> InputStream
 internal fun CoverTheme(covers: CoverStore, key: String, sources: List<() -> InputStream?>, content: @Composable () -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("reader", Context.MODE_PRIVATE)
     val enabled = watchPreference(prefs, setOf("coverAccent")) { prefs.getBoolean("coverAccent", true) }
+    val colors = LocalContext.current.getSharedPreferences("artwork-colors", Context.MODE_PRIVATE)
+    val colorKey = remember(key) { keyOf(key) }
     val currentSources by rememberUpdatedState(sources)
     val source by key(enabled, covers, key) {
-        produceState(if (enabled) covers.cached(key)?.let(artworkColors::get) else null) {
+        produceState(if (!enabled) null else covers.cached(key)?.let(artworkColors::get)
+            ?: if (colors.contains(colorKey)) Color(colors.getInt(colorKey,0)) else null) {
           if (enabled && value == null) {
             val bitmap = covers.get(key, currentSources)
             if (bitmap != null) value = artworkColors[bitmap] ?: withContext(Dispatchers.Default) {
-                artworkColor(bitmap)?.also { artworkColors[bitmap] = it }
+                artworkColor(bitmap)?.also {
+                    artworkColors[bitmap] = it
+                    colors.edit().putInt(colorKey,it.toArgb()).apply()
+                }
             }
           }
         }
@@ -135,12 +142,12 @@ internal fun CoverTheme(covers: CoverStore, key: String, sources: List<() -> Inp
     val imageColor = source
     val result = if (enabled && imageColor != null) {
         val night = palette.background.luminance() < 0.25f
-        var accent = lerp(imageColor, if (night) Color.White else Color.Black, if (night) 0.55f else 0.22f)
+        var accent = lerp(imageColor, if (night) Color.White else Color.Black, if (night) 0.31f else 0.16f)
         val target = if (night) Color.White else Color.Black
         while (if (night) accent.luminance() < 0.52f else accent.luminance() > 0.16f) {
             accent = lerp(accent, target, 0.12f)
         }
-        neutralScheme(night, accent, lerp(palette.background, imageColor, if (night) 0.075f else 0.035f), palette.onBackground)
+        neutralScheme(night, accent, lerp(palette.background, imageColor, if (night) 0.22f else 0.13f), palette.onBackground)
     } else palette
     MaterialTheme(colorScheme = result, content = content)
 }
