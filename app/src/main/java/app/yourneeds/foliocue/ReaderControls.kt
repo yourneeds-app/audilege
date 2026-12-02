@@ -49,7 +49,7 @@ internal fun ListeningArtwork(
     book: Publication, online: OnlineBook?, file: File, covers: CoverStore, chapter: Int, modifier: Modifier, podcast: Boolean,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .24f), androidx.compose.ui.graphics.Color.Transparent))), contentAlignment = Alignment.Center) {
-        val width = minOf((maxHeight * .58f).coerceAtLeast(64.dp), maxWidth * .69f, 360.dp)
+        val width = minOf((maxHeight * .68f).coerceAtLeast(64.dp), maxWidth * .80f, 392.dp)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = AudilegeLayout.pageInset, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             BookCover(book.title, covers, listeningCoverKey(file, book, online), listeningCoverSources(book, online),
