@@ -193,9 +193,9 @@ private fun ContinueReading(books: List<RecentBook>, covers: CoverStore, enabled
         }
         if (books.size > 1) {
             Text(stringResource(R.string.home_started), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (book in books.drop(1).take(2)) {
-                    Surface(onClick = book.item.open, enabled = enabled, modifier = Modifier.weight(1f),
+            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(books.drop(1).take(12)) { book ->
+                    Surface(onClick = book.item.open, enabled = enabled, modifier = Modifier.width(184.dp),
                         shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             BookCover(book.item.title, covers, book.item.coverKey, book.coverSources, Modifier.width(32.dp).aspectRatio(if (book.mode == Mode.Listen || book.item.category == "podcast") 1f else .67f), crop = book.item.category == "podcast")
@@ -351,7 +351,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                     ContinueReading(recent, covers, !busy)
                 }
                 val recentIds = recent.mapNotNull { it.item.bookId }.toSet()
-                val preview = homeQueue.filterNot { it.id in recentIds }.take(3)
+                val preview = homeQueue.filterNot { it.id == recent.firstOrNull()?.item?.bookId }.take(3)
                 if (home && preview.isNotEmpty()) item(key = "home:queue", span = { GridItemSpan(maxLineSpan) }) {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -360,7 +360,8 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                         }
                         preview.forEach { row ->
                             val entry = items.firstOrNull { it.bookId == row.id }
-                            TextButton(onClick = entry?.resume ?: entry?.open ?: openQueue, enabled = !busy) { Text(row.title) }
+                            val tile = entry ?: ShelfItem("queue:${row.id}", row.title, "", { null }, openQueue)
+                            LibraryTile(tile, covers, list = true, enabled = !busy, open = tile.resume ?: tile.open)
                         }
                     }
                 }

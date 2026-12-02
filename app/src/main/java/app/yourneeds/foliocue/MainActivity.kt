@@ -111,6 +111,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
     var shelfSort by rememberSaveable { mutableStateOf(display.getInt("shelf.order", 0)) }
     var category by rememberSaveable { mutableStateOf("") }
     var facetAuthor by rememberSaveable { mutableStateOf("") }
+    var queueList by rememberSaveable { mutableStateOf(display.getBoolean("queue.list", true)) }
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     var queueItems by remember { mutableStateOf<List<QueueTitle>>(emptyList()) }
     var queueError by remember { mutableStateOf(false) }
@@ -652,7 +653,15 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             }
         }
         if (queueOpen) {
-            QueuePage(queueItems,busy,queueError,close={ queueOpen=false },
+            QueuePage(queueItems, busy, queueError, covers, queueList, setList = { value ->
+                queueList = value
+                display.edit().putBoolean("queue.list", value).apply()
+            }, tileFor = { row ->
+                val entry = catalogById[row.id]
+                ShelfItem(entry?.let(::coverKey) ?: "${selected?.id}:queue:${row.id}", row.title,
+                    entry?.author.orEmpty(), { if (entry != null) cover(entry) else orbit?.cover(row.id) }, {},
+                    category = entry?.category.orEmpty(), series = entry?.series.orEmpty(), volume = entry?.volume.orEmpty())
+            }, close={ queueOpen=false },
             retry={ updateQueue() }, change={ action,id,target -> updateQueue(action,id,action=="queue",target) },
             open={ id ->
                 queueOpen=false

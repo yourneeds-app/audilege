@@ -4,7 +4,7 @@ Audilege is an Android reader and audiobook player for Audilege Server and [Book
 
 [Download the latest Android release](https://github.com/yourneeds-app/audilege/releases/latest)
 
-Home shows your most recent title with its cover, progress and last reading or listening mode. The shortcuts below open other titles in progress, recent additions and podcast shows. The Library tab opens the full shelf.
+Home shows your most recent title with its cover, progress and last reading or listening mode. Swipe the in-progress shelf to resume up to twelve more titles. Up Next remembers your choice of a cover grid or a list with thumbnails. The Library tab opens the full shelf.
 
 ## Getting started
 
