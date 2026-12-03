@@ -1,0 +1,16 @@
+<resources>
+    <string name="measurement_report">Messbericht Mitlesen</string>
+    <string name="measurement_share">Bericht teilen</string>
+    <string name="measurement_empty">Öffne in den Buchdetails „Mitlesen“. Anschließend findest du hier die Startzeiten.</string>
+    <string name="measurement_legend">Millisekunden ab dem Öffnen von „Mitlesen“. Kapiteldaten und Webansicht können parallel laden. Die Zeichenzeiten beschreiben die Darstellung innerhalb der App. Die Zeit bis zur ersten Markierung kann das Warten auf „Play“ enthalten.</string>
+    <string name="measurement_chapter">Abschnitt %1$d</string>
+    <string name="measurement_publication">Buchstruktur verfügbar</string>
+    <string name="measurement_reader">Reader geöffnet</string>
+    <string name="measurement_cues">Kapitelzeitmarken verfügbar</string>
+    <string name="measurement_xhtml">EPUB-Datenstrom für das Kapitel geöffnet</string>
+    <string name="measurement_heap">Größter belegter Java-Heap an diesen Messpunkten: %1$.1f MiB</string>
+    <string name="measurement_document">Webansicht hat Dokument geladen</string>
+    <string name="measurement_draw">Kapitelansicht nach Layout gezeichnet</string>
+    <string name="measurement_mark">Ansicht nach erster Markierung gezeichnet</string>
+    <string name="measurement_error">Kapitel konnte nicht geladen werden</string>
+</resources>

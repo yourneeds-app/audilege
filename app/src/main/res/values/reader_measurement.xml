@@ -1,0 +1,16 @@
+<resources>
+    <string name="measurement_report">Read-along measurement report</string>
+    <string name="measurement_share">Share report</string>
+    <string name="measurement_empty">Choose Read along on a book’s detail page. Then return here to see its start times.</string>
+    <string name="measurement_legend">Elapsed milliseconds from opening Read along. Chapter data and the WebView can load in parallel. The draw times describe app rendering. The first marked frame can include waiting for Play.</string>
+    <string name="measurement_chapter">Section %1$d</string>
+    <string name="measurement_publication">Book structure available</string>
+    <string name="measurement_reader">Reader opened</string>
+    <string name="measurement_cues">Chapter timings available</string>
+    <string name="measurement_xhtml">EPUB chapter stream opened</string>
+    <string name="measurement_heap">Largest Java heap use sampled at these steps: %1$.1f MiB</string>
+    <string name="measurement_document">WebView document loaded</string>
+    <string name="measurement_draw">Chapter view drawn after layout</string>
+    <string name="measurement_mark">View drawn after first highlight</string>
+    <string name="measurement_error">Chapter could not be loaded</string>
+</resources>

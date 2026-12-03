@@ -671,7 +671,7 @@ internal object AudilegePlayback {
                     val detail = online.catalog.details(entry.url)
                     val connection = OnlineBook(online.catalog, detail)
                     val file = File(finished.file.parentFile, keyOf("${entry.url}#${detail.fileId}") + ".epub")
-                    OpenBook(file,online.catalog.publication(detail,entry.title),Mode.Listen,connection,connection.progress())
+                    OpenBook(file,online.catalog.publication(detail,entry.title,file),Mode.Listen,connection,connection.progress())
                 }
                 if (activeBook !== finished || playing || !finishedTitle) return@launch
                 if (!listenMode) {

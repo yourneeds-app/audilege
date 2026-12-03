@@ -2,6 +2,8 @@ package app.yourneeds.foliocue
 
 import java.io.File
 import java.io.InputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.StringReader
 import java.net.URI
@@ -29,18 +31,21 @@ private fun archiveEntry(file: File, path: String): InputStream? {
     return null
 }
 
-internal fun xml(input: InputStream): Element {
-    val bytes = input.use { stream ->
-        val result = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val count = stream.read(buffer)
-            if (count < 0) break
-            require(result.size() + count <= 32 * 1024 * 1024) { "XML exceeds 32 MiB." }
-            result.write(buffer, 0, count)
-        }
-        result.toByteArray()
+private fun readXmlBytes(input: InputStream): ByteArray = input.use { stream ->
+    val result = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = stream.read(buffer)
+        if (count < 0) break
+        require(result.size() + count <= 32 * 1024 * 1024) { "XML exceeds 32 MiB." }
+        result.write(buffer, 0, count)
     }
+    result.toByteArray()
+}
+
+internal fun xml(input: InputStream): Element = parseXml(readXmlBytes(input))
+
+private fun parseXml(bytes: ByteArray): Element {
     val charset = when {
         bytes.take(2) == listOf(0xFE.toByte(), 0xFF.toByte()) -> Charsets.UTF_16
         bytes.take(2) == listOf(0xFF.toByte(), 0xFE.toByte()) -> Charsets.UTF_16
@@ -114,9 +119,11 @@ internal class Publication(
     private val resourceStream: (String) -> InputStream?,
     val audioStream: ((String) -> AudioStream)? = null,
     preferredTitle: String? = null,
+    private val chapterIndex: ChapterIndex? = null,
 ) {
     constructor(file: File, preferredTitle: String? = null) :
-        this(file.nameWithoutExtension, { path -> archiveEntry(file, path) }, preferredTitle = preferredTitle)
+        this(file.nameWithoutExtension, { path -> archiveEntry(file, path) }, preferredTitle = preferredTitle,
+            chapterIndex = ChapterIndex(file, archive = true))
     val cover: String?
     val audiobookCover: String?
     val author: String
@@ -124,6 +131,7 @@ internal class Publication(
     val narrationDurationSeconds: Long?
     val packageSpineStep: Int
     private val manifest: Map<String, Item>
+    private val packageRevision: String
     val title: String
     val audioOnly: Boolean
     val spine: List<Item>
@@ -136,7 +144,6 @@ internal class Publication(
     private val recentCues = object : LinkedHashMap<Item, List<Cue>>(3, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Item, List<Cue>>?) = size > 2
     }
-    private data class NarratedPage(val locations: Map<String, String>, val sentences: Map<String, String>)
     private val narratedChapters = object : LinkedHashMap<Int, NarratedPage>(3, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, NarratedPage>?) = size > 2
     }
@@ -146,7 +153,9 @@ internal class Publication(
     init {
         val container = xml(resourceStream("META-INF/container.xml") ?: error("EPUB container"))
         val packagePath = container.descendants("rootfile").first().getAttribute("full-path")
-        val opf = xml(resourceStream(packagePath) ?: error("EPUB package"))
+        val packageBytes = readXmlBytes(resourceStream(packagePath) ?: error("EPUB package"))
+        packageRevision = if (chapterIndex != null) xmlDigest(packageBytes) else ""
+        val opf = parseXml(packageBytes)
         val embeddedTitle = opf.descendants("title").firstOrNull()?.textContent?.trim().orEmpty().ifBlank { fallbackTitle }
         author = opf.descendants("creator").joinToString(", ") { it.textContent.trim() }
         description = opf.descendants("description").firstOrNull()?.textContent?.trim().orEmpty()
@@ -207,6 +216,22 @@ internal class Publication(
 
     fun open(path: String): InputStream? = if (path in mime) resourceStream(path) else null
 
+    private fun <T> indexedXml(kind: String, chapter: Item, path: String, dependency: String,
+                               decode: (DataInputStream) -> T, encode: (DataOutputStream, T) -> Unit,
+                               parse: (Element) -> T): T {
+        fun source() = open(path) ?: throw java.io.IOException("Missing EPUB resource: $path")
+        val index = chapterIndex ?: return parse(xml(source()))
+        val localRevision = index.localRevision(path)
+        // A server can replace resources under the same file ID. Validate the actual XML bytes
+        // when there is no local ZIP central-directory fingerprint.
+        val bytes = if (localRevision == null) readXmlBytes(source()) else null
+        val revision = localRevision ?: xmlDigest(requireNotNull(bytes))
+        val signature = keyOf(listOf(packageRevision, path, dependency, revision).joinToString("\u0000"))
+        return index.get(kind, chapter.path, signature, decode, encode) {
+            parse(parseXml(bytes ?: readXmlBytes(source())))
+        }
+    }
+
     fun chapterTitle(index: Int): String? {
         val path = spine.getOrNull(index)?.path ?: return null
         return contents.firstNotNullOfOrNull { section -> section.label.takeIf { section.path == path && it.isNotBlank() } }
@@ -215,10 +240,13 @@ internal class Publication(
     fun prepareNarrationLocations(chapter: Int, cues: List<Cue>) {
         if (cues.isEmpty() || synchronized(narratedChapters) { narratedChapters.containsKey(chapter) }) return
         val ids = cues.mapNotNullTo(mutableSetOf()) { it.fragment }
-        val root = open(spine[chapter].path)?.let(::xml) ?: return
-        val sentences = mutableMapOf<String, String>()
-        val locations = narrationLocations(root, ids, sentences)
-        synchronized(narratedChapters) { narratedChapters[chapter] = NarratedPage(locations, sentences) }
+        val item = spine[chapter]
+        val page = indexedXml("locations-v1", item, item.path, narrationAnchorSignature(ids),
+            NarratedPage::readFrom, { output, value -> value.writeTo(output) }) { root ->
+            val sentences = mutableMapOf<String, String>()
+            NarratedPage(narrationLocations(root, ids, sentences), sentences)
+        }
+        synchronized(narratedChapters) { narratedChapters[chapter] = page }
     }
 
     fun narratedCfi(chapter: Int, anchor: String?): String? =
@@ -271,17 +299,8 @@ internal class Publication(
 
     private fun readCues(chapter: Item): List<Cue> {
         val overlay = manifest[chapter.overlay] ?: return emptyList()
-        val stream = open(overlay.path) ?: throw java.io.IOException("Missing EPUB media overlay: ${overlay.path}")
-        val cues = xml(stream).descendants("par").mapNotNull { par ->
-            val text = par.children("text").firstOrNull() ?: return@mapNotNull null
-            val audio = par.children("audio").firstOrNull() ?: return@mapNotNull null
-            val target = resource(overlay.path, text.getAttribute("src")) ?: return@mapNotNull null
-            val sound = resource(overlay.path, audio.getAttribute("src"))?.path?.removePrefix("/") ?: return@mapNotNull null
-            if (target.path.removePrefix("/") != chapter.path || mime[sound]?.startsWith("audio/") != true) return@mapNotNull null
-            val start = audio.getAttribute("clipBegin").ifBlank { "0" }.let(::clock) ?: return@mapNotNull null
-            val end = clock(audio.getAttribute("clipEnd")) ?: return@mapNotNull null
-            if (end <= start) return@mapNotNull null
-            Cue(target.fragment, sound, start, end)
+        val cues = indexedXml("timings-v1", chapter, overlay.path, "", ::readChapterCues, ::writeChapterCues) { root ->
+            parseCues(chapter, overlay, root)
         }
         val starts = HashMap<String, Long>()
         var elapsed = 0L
@@ -296,6 +315,19 @@ internal class Publication(
         }
         return cues
     }
+
+    private fun parseCues(chapter: Item, overlay: Item, root: Element): List<Cue> =
+        root.descendants("par").mapNotNull { par ->
+            val text = par.children("text").firstOrNull() ?: return@mapNotNull null
+            val audio = par.children("audio").firstOrNull() ?: return@mapNotNull null
+            val target = resource(overlay.path, text.getAttribute("src")) ?: return@mapNotNull null
+            val sound = resource(overlay.path, audio.getAttribute("src"))?.path?.removePrefix("/") ?: return@mapNotNull null
+            if (target.path.removePrefix("/") != chapter.path || mime[sound]?.startsWith("audio/") != true) return@mapNotNull null
+            val start = audio.getAttribute("clipBegin").ifBlank { "0" }.let(::clock) ?: return@mapNotNull null
+            val end = clock(audio.getAttribute("clipEnd")) ?: return@mapNotNull null
+            if (end <= start) return@mapNotNull null
+            Cue(target.fragment, sound, start, end)
+        }
 
     /** Declared duration, without reading the whole media overlay to follow an episode timestamp. */
     fun sectionDurationMs(index: Int): Long? = synchronized(sectionStarts) {

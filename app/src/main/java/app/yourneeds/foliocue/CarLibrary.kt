@@ -95,7 +95,7 @@ internal class CarLibrary(private val context: Context) {
         val entry = api.companionEntry(book) ?: return null
         val detail = api.details(book, uri.getQueryParameter("edition")?.toLongOrNull())
         val file = File(folder,keyOf("${entry.url}#${detail.fileId}") + ".epub")
-        val pub = if (file.isFile) Publication(file,entry.title) else api.publication(detail,entry.title)
+        val pub = if (file.isFile) Publication(file,entry.title) else api.publication(detail,entry.title,file)
         val online = OnlineBook(api,detail)
         OfflineBooks.associate(reader,file,detail)
         OfflineBooks.rememberPodcast(reader,file,entry)

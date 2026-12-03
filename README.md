@@ -59,6 +59,10 @@ Audilege signs in through the BookOrbit account API. It uses the server's EPUB r
 
 Audilege supports DRM-free EPUBs with XHTML text and optional EPUB 3 media overlays. Highlighting follows the timing marks in each edition. Reading and listening positions sync per BookOrbit account and EPUB edition. Audilege stores pending changes locally and lets you choose which position to keep when devices report conflicting changes. Android provides background playback through the media service. Fixed-layout EPUBs use the standard reader view.
 
+Android builds chapter indexes on demand inside the current profile. One index holds audio timings, another maps narration anchors to EPUB text locations and sentence groups. The reader validates the indexed resources when reopening an edition and rebuilds stale or damaged indexes from the EPUB. For streams, validation can require fetching the XML again.
+
+The read-along view applies the reading style during loading for supported XHTML headers. In scrolling mode the WebView can defer layout of offscreen paragraphs in long sequences. Original text anchors remain available for navigation and highlighting. Paginated mode uses full paragraph layout to calculate page boundaries.
+
 ## AirPlay 2
 
 In **Listen**, tap the audio output icon and select a compatible AirPlay 2 receiver on the same Wi-Fi network. Audilege plays audio from BookOrbit or an offline copy and sends it to the receiver.

@@ -80,6 +80,7 @@ internal fun keyOf(value: String): String = MessageDigest.getInstance("SHA-256")
 internal data class OpenBook(
     val file: File, val publication: Publication, val mode: Mode? = null, val online: OnlineBook? = null,
     val serverProgress: org.json.JSONObject? = null, val resumeSession: Boolean = false,
+    val measurement: ReaderMeasurement? = null,
 )
 internal data class BookDetail(
     val entry: CatalogEntry, val onlineBook: OnlineBook?, val localFile: File, val publication: Publication?,
@@ -215,6 +216,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         else -> null
     }
     fun openDetail(detail: BookDetail, mode: Mode, local: Boolean, refreshProgress: Boolean = !local) {
+        val run = if (busy) null else ReaderMeasurement.begin(context, mode, detail.entry.title, if (local) "EPUB" else "Server")
         perform(R.string.book_error) {
             opened = withContext(Dispatchers.IO) {
                 val known = detail.onlineBook
@@ -224,12 +226,14 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 } else known
                 val title = online?.detail?.title?.takeIf(String::isNotBlank) ?: detail.entry.title
                 val publication = if (local) Publication(detail.localFile, title) else detail.publication ?: error("Publication")
+                run?.mark("publication")
                 OpenBook(detail.localFile, publication, mode, online,
-                    if (refreshProgress) runCatching { online?.progress() }.getOrNull() else null)
+                    if (refreshProgress) runCatching { online?.progress() }.getOrNull() else null, measurement = run)
             }
         }
     }
     fun showDetails(entry: CatalogEntry, resumeIn: Mode? = null, shelfMode: Mode? = null) {
+        val run = if (busy) null else ReaderMeasurement.begin(context, resumeIn, entry.title, if (orbit != null) "Server" else "EPUB")
         perform(R.string.stream_error) {
             val detail = withContext(Dispatchers.IO) {
                 val orbit = catalog as? OrbitCatalog
@@ -251,14 +255,15 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                         .firstOrNull { it.url.path.substringAfterLast('/').toLongOrNull()==id }
                         ?: runCatching { orbit?.companionEntry(id) }.getOrNull()
                 }
-                BookDetail(source,online,file,online?.let { it.catalog.publication(it.detail,source.title) }
+                BookDetail(source,online,file,online?.let { it.catalog.publication(it.detail,source.title,file) }
                     ?: file.takeIf(File::isFile)?.let { Publication(it, source.title) }, companion = companion,
                     coverKey = coverKey(source), coverLoader = { cover(source) }, shelfMode = shelfMode)
             }
             details = detail
+            if (detail.publication != null) run?.mark("publication")
             if (resumeIn != null && detail.publication != null) opened = withContext(Dispatchers.IO) {
                 OpenBook(detail.localFile, detail.publication, if (detail.publication.spine.none { it.overlay.isNotBlank() }) Mode.Read else resumeIn, detail.onlineBook,
-                    runCatching { detail.onlineBook?.progress() }.getOrNull())
+                    runCatching { detail.onlineBook?.progress() }.getOrNull(), measurement = run)
             }
         }
     }
@@ -430,6 +435,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             }
             key(book.file) { BookReader(activity,book.file,book.publication,book.mode,accent,book.online,book.serverProgress,covers,scope,
                 openReadAlong = openReadAlong,
+                openMeasurement = book.measurement,
                 onFinishedReading = ::returnHomeAfterBook,
                 resumeSession = book.resumeSession, backLabel = if (details != null && !settings && !statistics && !form)
                     R.string.reader_back else R.string.back) {
@@ -644,6 +650,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                             if (AudilegePlayback.activeBook?.file == d.localFile) AudilegePlayback.stop()
                             withContext(Dispatchers.IO) {
                                 check(d.localFile.delete() || !d.localFile.exists())
+                                ChapterIndex.remove(d.localFile)
                                 episodeGuideFile(d.localFile).delete()
                             }
                             if (d.preferLocal) details = null else if (d.onlineBook == null) details = d.copy(publication = null)

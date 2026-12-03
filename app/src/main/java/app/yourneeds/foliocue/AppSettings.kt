@@ -348,6 +348,7 @@ internal fun SettingsScreen(
     var expanded by rememberSaveable { mutableIntStateOf(if (updates.available != null) R.string.updates else 0) }
     var accessDialog by remember { mutableStateOf(false) }
     var showNotices by rememberSaveable { mutableStateOf(false) }
+    var measurementReport by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     var browserFailed by remember { mutableStateOf(false) }
     val mode = watchPreference(prefs, setOf("appTheme")) { prefs.getInt("appTheme", 0).coerceIn(0, 2) }
@@ -368,6 +369,9 @@ internal fun SettingsScreen(
             Column(Modifier.weight(1f).widthIn(max = AudilegeLayout.contentWidth).fillMaxWidth()
                 .verticalScroll(rememberScrollState()).padding(horizontal = AudilegeLayout.pageInset, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (BuildConfig.READER_METRICS) OutlinedButton(onClick = {
+                    measurementReport = ReaderMeasurement.report(context)
+                }) { Text(stringResource(R.string.measurement_report)) }
                 if (onProfiles != null) OutlinedCard(onClick = onProfiles, modifier = Modifier.fillMaxWidth(),
                     shape = AudilegeLayout.cardShape) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -456,6 +460,16 @@ internal fun SettingsScreen(
         }
     }
     if (showNotices) AirPlayNotices { showNotices = false }
+    measurementReport?.let { text ->
+        AlertDialog(onDismissRequest = { measurementReport = null },
+            title = { Text(stringResource(R.string.measurement_report)) },
+            text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = {
+                val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                context.startActivity(Intent.createChooser(share, context.getString(R.string.measurement_report)))
+            }) { Text(stringResource(R.string.measurement_share)) } },
+            dismissButton = { TextButton(onClick = { measurementReport = null }) { Text(stringResource(R.string.close)) } })
+    }
     if (accessDialog) AlertDialog(onDismissRequest = { accessDialog = false; input = "" },
         title = { Text(stringResource(R.string.design_private_access)) },
         text = {

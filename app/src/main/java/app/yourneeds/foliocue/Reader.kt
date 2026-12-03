@@ -36,6 +36,9 @@ internal class ReaderPage(
     private val fragment: String?,
     private val previousScroll: Int,
     private val startingCfi: String?,
+    initialStyle: ReaderStyle,
+    initialReadAlong: Boolean,
+    private val measurement: ReaderMeasurement? = null,
     private val chapterLink: (String, String?) -> Unit,
     private val position: (Int) -> Unit,
 ) : WebView(context) {
@@ -59,12 +62,19 @@ internal class ReaderPage(
     var onTurnAtEdge: (Int) -> Unit = {}
     var onPageError: () -> Unit = {}
     private var css = ""
+    private var appliedStyle: ReaderStyle? = null
+    private var deferredParagraphs = false
     private data class Mark(val anchor: String?, val unit: HighlightUnit)
     private var currentMark = Mark(null, HighlightUnit.Word)
     private var submittedMark: Mark? = null
     private var markInFlight = false
     private var timedIds: Pair<String, String>? = null
     private var closed = false
+    private var pageDrawPending = false
+    private var markPreparing = false
+    private var markDrawPending = false
+    private var measuredMark = false
+    private var documentFailed = false
     private var readyToShow: (() -> Unit)? = null
     private var selectionMode: android.view.ActionMode? = null
     private var savedNotes = "[]"
@@ -104,6 +114,8 @@ internal class ReaderPage(
         settings.allowContentAccess = false
         settings.domStorageEnabled = false
         settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+        appearance(initialStyle, initialReadAlong)
+        val initialCss = css
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
@@ -123,21 +135,27 @@ internal class ReaderPage(
                 } else null
                 if (stream == null) return WebResourceResponse("text/plain", "utf-8", 404,
                     "Not Found", emptyMap(), null)
+                if (request.isForMainFrame) measurement?.mark("xhtml")
                 return WebResourceResponse(
                     if (type == "application/xhtml+xml") "text/html" else type,
                     null, 200, "OK",
                     mapOf("Content-Security-Policy" to "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'"),
-                    stream,
+                    if (request.isForMainFrame && (type == "application/xhtml+xml" || type == "text/html"))
+                        readerDocument(stream, initialCss) else stream,
                 )
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (request.isForMainFrame) onPageError()
+                if (request.isForMainFrame) {
+                    documentFailed = true
+                    measurement?.mark("error")
+                    onPageError()
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                if (!documentFailed) measurement?.mark("document")
                 evaluateJavascript(context.assets.open("reader-selection.js").bufferedReader().use { it.readText() }, null)
-                evaluateJavascript("window.audilegeSelection && window.audilegeSelection.paint($savedNotes)",null)
                 evaluateJavascript(context.assets.open("reader-pages.js").bufferedReader().use { it.readText() }, null)
                 evaluateJavascript(context.assets.open("reader-phrases.js").bufferedReader().use { it.readText() }, null)
                 evaluateJavascript(context.assets.open("reader-highlight.js").bufferedReader().use { it.readText() }, null)
@@ -273,7 +291,11 @@ internal class ReaderPage(
                 if (closed) return
                 navigateToStart()
                 initialized = true
-                evaluateJavascript("window.audilegeSelection && window.audilegeSelection.paint($savedNotes)", null)
+                if (measurement != null && !documentFailed) {
+                    pageDrawPending = true
+                    invalidate()
+                }
+                if (savedNotes != "[]") evaluateJavascript("window.audilegeSelection && window.audilegeSelection.paint($savedNotes)", null)
                 timedIds?.let { (words, pauses) -> timedWords(words, pauses) }
                 onReadingActivity()
                 flushHighlight()
@@ -283,7 +305,11 @@ internal class ReaderPage(
         })
     }
 
-    fun appearance(style: ReaderStyle) {
+    fun appearance(style: ReaderStyle, readAlong: Boolean) {
+        val defer = readAlong && !style.paged && (previousScroll <= 0 || fragment != null || startingCfi != null)
+        if (appliedStyle == style && deferredParagraphs == defer) return
+        appliedStyle = style
+        deferredParagraphs = defer
         val background = style.paper.bg
         val ink = style.paper.ink
         val font = style.font.css
@@ -297,6 +323,14 @@ internal class ReaderPage(
         val foreground = "#%06x".format(ink and 0xFFFFFF)
         val paper = "#%06x".format(background and 0xFFFFFF)
         val face = if (font.isEmpty()) "" else "body, body * { font-family: $font !important; }"
+        // Keep the original text nodes and ids available for selections, bookmarks and
+        // narration. The WebView may skip layout/painting of distant paragraphs while
+        // following audio. Paged layout and pixel-offset restoration need exact heights.
+        val flow = if (defer) """
+            :where(body, section, article, [role="doc-chapter"]) > p:nth-of-type(n+10) {
+                content-visibility: auto; contain-intrinsic-block-size: auto 5em;
+            }
+        """ else ""
         css = """
             html, body { background: $paper !important; color: $foreground !important; }
             body { padding: 12px ${style.margin}px !important; margin: 0 auto !important; max-width: 44rem; }
@@ -304,6 +338,7 @@ internal class ReaderPage(
             body p, body span, body div, body section, body h1, body h2, body h3, body h4,
             body li, body blockquote { color: inherit !important; }
             img { max-width: 100%; height: auto; }
+            $flow
             html[data-audilege-pages], html[data-audilege-pages] body {
                 box-sizing: border-box !important; width: var(--audilege-width, 100vw) !important;
                 height: var(--audilege-height, 100vh) !important; min-height: 0 !important;
@@ -337,7 +372,7 @@ internal class ReaderPage(
             $face
         """.trimIndent()
         settings.textZoom = (style.size * resources.configuration.fontScale).toInt().coerceIn(50, 500)
-        applyAppearance()
+        if (documentReady) applyAppearance()
     }
 
     private fun applyAppearance() {
@@ -353,7 +388,8 @@ internal class ReaderPage(
                 const pages = window.audilegePages;
                 const wasPaged = pages && pages.active();
                 if (pages && (wasPaged || $paged)) pages.beforeStyle();
-                style.textContent = ${JSONObject.quote(css)};
+                const css = ${JSONObject.quote(css)};
+                if (style.textContent !== css) style.textContent = css;
                 if (pages) {
                     pages.setPaged($paged);
                     if ($paged) pages.reflow();
@@ -497,13 +533,38 @@ internal class ReaderPage(
         flushHighlight()
     }
 
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        if (pageDrawPending) {
+            pageDrawPending = false
+            measurement?.mark("draw")
+        }
+        if (markDrawPending) {
+            markDrawPending = false
+            measurement?.mark("mark")
+        }
+    }
+
     private fun flushHighlight() {
         if (closed || !initialized || markInFlight || currentMark == submittedMark) return
         submittedMark = currentMark
         markInFlight = true
         val target = currentMark.anchor?.let(JSONObject::quote) ?: "null"
-        evaluateJavascript("window.audilegeHighlight && window.audilegeHighlight($target, ${JSONObject.quote(currentMark.unit.wire)}, $followAudio)") {
+        val script = "window.audilegeHighlight && window.audilegeHighlight($target, ${JSONObject.quote(currentMark.unit.wire)}, $followAudio)"
+        val checkMark = measurement != null && currentMark.anchor != null && !measuredMark && !markPreparing
+        evaluateJavascript(if (checkMark) "$script; Boolean(window.audilegeHighlight && document.getElementById($target))" else script) { found ->
             markInFlight = false
+            if (checkMark && found == "true" && !closed) {
+                markPreparing = true
+                postVisualStateCallback(1, object : VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        if (closed) return
+                        measuredMark = true
+                        markDrawPending = true
+                        invalidate()
+                    }
+                })
+            }
             flushHighlight()
         }
     }

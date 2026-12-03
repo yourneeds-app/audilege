@@ -384,7 +384,7 @@ internal class OrbitCatalog(
             book.podcastCover(), hasPodcastGuide = book.optJSONObject("podcast")?.optBoolean("guide") == true)
     }
 
-    fun publication(book: OrbitBook, title: String): Publication = Publication(
+    fun publication(book: OrbitBook, title: String, storageFile: File? = null): Publication = Publication(
         title,
         { path -> withSession { token -> openStream(epubResource(book, path, false), token) } },
         { path ->
@@ -396,6 +396,7 @@ internal class OrbitCatalog(
             }
         },
         preferredTitle = if (book.audioOnly && !book.podcast) displayAudiobookTitle(book.title) else book.title,
+        chapterIndex = storageFile?.let { ChapterIndex(it, archive = false) },
     )
 
     fun cover(id: Long): InputStream = withSession { token ->

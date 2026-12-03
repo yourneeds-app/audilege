@@ -10,15 +10,24 @@ android {
         applicationId 'app.yourneeds.foliocue'
         minSdk 28
         targetSdk 35
-        versionCode 72
-        versionName '0.4.64'
+        versionCode 73
+        versionName '0.4.65'
+        buildConfigField 'boolean', 'READER_METRICS', 'false'
     }
     androidResources { noCompress += 'ald' }
-    buildFeatures { compose true }
+    buildFeatures { compose true; buildConfig true }
     buildTypes {
         release {
             debuggable false
             minifyEnabled false
+        }
+        measurement {
+            initWith release
+            applicationIdSuffix '.measurement'
+            versionNameSuffix '-messung'
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+            buildConfigField 'boolean', 'READER_METRICS', 'true'
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

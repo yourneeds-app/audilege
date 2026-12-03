@@ -2,25 +2,34 @@
     let boundaries = new WeakMap(), pauseIds = new Set();
     const key = 'audilege-sentence';
     let activeRange = null;
-    let companions = new Map(), marked = new Set();
+    let timed = null, companions = new WeakMap(), marked = new Set();
     window.audilegeTimedWords = (ids, pauses = []) => {
-        const timed = new Set(ids);
+        timed = new Set(ids);
         pauseIds = new Set(pauses);
         boundaries = new WeakMap();
-        companions = new Map();
-        for (const sentence of document.querySelectorAll('[epub\\:type~="storyteller:sentence-span"]')) {
-            if (timed.has(sentence.id)) continue;
-            let previousWord = null;
+        companions = new WeakMap();
+    };
+
+    // Missing word-level marks belong to the neighboring timed word in the same
+    // sentence. Compute only sentences the user actually listens to.
+    function neighboringWords(target) {
+        const sentence = timed && sourceSentence(target);
+        if (!sentence || timed.has(sentence.id)) return [];
+        let groups = companions.get(sentence);
+        if (!groups) {
+            groups = new Map();
+            let neighbors;
             const leading = [];
             for (const word of sentence.querySelectorAll('[epub\\:type~="storyteller:word-span"]')) {
                 if (timed.has(word.id)) {
-                    previousWord = word.id;
-                    companions.set(previousWord,leading.splice(0));
-                } else if (previousWord) companions.get(previousWord).push(word);
-                else leading.push(word);
+                    neighbors = leading.splice(0);
+                    groups.set(word.id, neighbors);
+                } else (neighbors || leading).push(word);
             }
+            companions.set(sentence, groups);
         }
-    };
+        return groups.get(target.id) || [];
+    }
 
     function sentenceRanges(block) {
         if (boundaries.has(block)) return boundaries.get(block);
@@ -88,7 +97,7 @@
         }
         const next = new Set();
         if (!usesRange && word) next.add(sentence || word);
-        if ((unit === "word" || unit === false) && word) for (const node of companions.get(word.id) || []) next.add(node);
+        if ((unit === "word" || unit === false) && word) for (const node of neighboringWords(word)) next.add(node);
         for (const node of marked) if (!next.has(node)) node.classList.remove('foliocue-current');
         for (const node of next) if (!marked.has(node)) node.classList.add('foliocue-current');
         marked = next;

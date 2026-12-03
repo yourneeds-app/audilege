@@ -64,7 +64,7 @@ internal fun BookReader(
     activity: MainActivity, file: File, book: Publication, initialMode: Mode?,
     accent: Accent, online: OnlineBook?, serverProgress: JSONObject?,
     covers: CoverStore, ownerScope: kotlinx.coroutines.CoroutineScope, resumeSession: Boolean = false,
-    openReadAlong: (() -> Unit)? = null, onFinishedReading: () -> Unit,
+    openReadAlong: (() -> Unit)? = null, openMeasurement: ReaderMeasurement? = null, onFinishedReading: () -> Unit,
     backLabel: Int = R.string.back, close: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -112,6 +112,9 @@ internal fun BookReader(
     val paper = style.paper
     var inspection by remember { mutableStateOf<Location?>(null) }
     val displayed = inspection ?: location
+    val measurement = remember(openMeasurement, mode, displayed.index) {
+        openMeasurement?.takeIf { mode == Mode.Follow }?.enterChapter(displayed.index)
+    }
     val history = remember { mutableStateListOf<ReaderTarget>() }
     val bookmarks = remember(bookKey) { ReaderBookmarks(prefs, bookKey) }
     var marks by remember(bookKey) { mutableStateOf(bookmarks.load().filter { it.chapter in book.spine.indices }) }
@@ -440,6 +443,7 @@ internal fun BookReader(
                     val index = if (findAudio) book.findNarratedSection(jump?.start ?: requestedIndex, jump?.direction ?: 1)
                         else requestedIndex
                     val cues = index?.let { book.cues(book.spine[it]) }.orEmpty()
+                    if (index == displayed.index) measurement?.cuesReady(cues.size)
                     val duration = if (cues.isEmpty()) 0 else ChapterClock(cues).duration
                     SectionAudio.Ready(index, cues, duration)
                 } catch (cancel: CancellationException) { throw cancel }
@@ -516,10 +520,20 @@ internal fun BookReader(
             val encoded = withContext(Dispatchers.IO) {
                 try {
                     val timed = book.cues(item)
-                    val pauses = timed.zipWithNext().mapNotNull { (a, b) ->
-                        b.fragment?.takeIf { a.audio == b.audio && b.start - a.end >= 200 }
+                    val ids = org.json.JSONArray()
+                    val pauses = org.json.JSONArray()
+                    var previous: Cue? = null
+                    for (cue in timed) {
+                        val fragment = cue.fragment
+                        if (fragment != null) {
+                            ids.put(fragment)
+                            if (previous != null && previous.audio == cue.audio && cue.start.toLong() - previous.end >= 200) {
+                                pauses.put(fragment)
+                            }
+                        }
+                        previous = cue
                     }
-                    org.json.JSONArray(timed.mapNotNull { it.fragment }).toString() to org.json.JSONArray(pauses).toString()
+                    ids.toString() to pauses.toString()
                 }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { null }
@@ -564,7 +578,7 @@ internal fun BookReader(
 
     val pageMode = mode == Mode.Read && style.paged
     LaunchedEffect(view,marks,displayed.index) { view?.paintNotes(marks.filter { it.chapter == displayed.index }) }
-    LaunchedEffect(view, style, mode) { view?.appearance(style.copy(paged = pageMode)) }
+    LaunchedEffect(view, style, mode) { view?.appearance(style.copy(paged = pageMode), mode == Mode.Follow) }
     LaunchedEffect(view, mode, inspection) { view?.setFollowing(mode == Mode.Follow && inspection == null) }
 
     val colors = if (mode == Mode.Listen) MaterialTheme.colorScheme else appearanceColors(paper, accent)
@@ -616,7 +630,8 @@ internal fun BookReader(
                         factory = { ctx ->
                             val targetPage = displayed
                             val startScroll = targetPage.scroll ?: prefs.getInt("$bookKey.scroll.${targetPage.index}", 0)
-                            ReaderPage(ctx, book, book.spine[targetPage.index], targetPage.anchor, startScroll, targetPage.cfi, chapterLink = { path, anchor ->
+                            ReaderPage(ctx, book, book.spine[targetPage.index], targetPage.anchor, startScroll, targetPage.cfi,
+                                style.copy(paged = pageMode), mode == Mode.Follow, measurement = measurement, chapterLink = { path, anchor ->
                                 val target = book.spine.indexOfFirst { it.path == path }
                                 if (target >= 0 && anchor.isNullOrEmpty()) visit(ReaderTarget(target))
                                 else if (target >= 0 && anchor != null) scope.launch {
