@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Android read-along contract test</title>
-  <script src="../../main/assets/reader-phrases.js"></script>
+  <script src="../../main/assets/reader-sync-core.js"></script>
   <script src="../../main/assets/reader-highlight.js"></script>
 </head>
 <body>
@@ -15,22 +15,21 @@
     chapter.append(...source.body.childNodes);
     document.documentElement.lang = source.documentElement.lang;
     document.body.replaceChildren(chapter);
-    window.audilegeHighlight(null, "word", false);
-    window.audilegeTimedWords(nativeMarks.ids, nativeMarks.pauses);
-    if (nativeMarks.marks.length !== testCase.checks.length) throw Error("Incomplete native observations for " + testCase.id);
+    window.audilegeSetTimeline(nativeMarks.rows);
+    if (nativeMarks.samples.length !== testCase.checks.length) throw Error("Incomplete native observations for " + testCase.id);
 
     const wordNodes = [...chapter.querySelectorAll('[epub\\:type~="storyteller:word-span"]')];
-    const observed = nativeMarks.marks.map(({word, phrase}) => {
-      window.audilegeHighlight(word, "word", false);
+    const observed = nativeMarks.samples.map(({from, at, delayMs}) => {
+      const [word] = window.audilegeClock(from, at, delayMs, "word", false);
       const words = wordNodes
         .filter(node => node.closest(".foliocue-current"))
         .map(node => node.id);
-      return {word, phrase, words};
+      return {word, words};
     });
     // Keep the highlighter in each mode across consecutive samples, just as during playback.
-    for (const sample of observed) {
-      const {phrase} = sample;
-      window.audilegeHighlight(phrase, "phrase", false);
+    for (const [i, sample] of observed.entries()) {
+      const {from, at, delayMs} = nativeMarks.samples[i];
+      [sample.phrase] = window.audilegeClock(from, at, delayMs, "phrase", false);
       const range = CSS.highlights.get("audilege-sentence")?.values().next().value;
       sample.text = (range?.toString() ?? chapter.querySelector(".foliocue-current")?.textContent ?? "").trim();
     }

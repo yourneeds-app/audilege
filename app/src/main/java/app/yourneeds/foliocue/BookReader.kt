@@ -519,23 +519,30 @@ internal fun BookReader(
         if (mode == Mode.Follow && page.chapterPath == item.path) {
             val encoded = withContext(Dispatchers.IO) {
                 try {
-                    encodeTimedWordAnchors(book.cues(item))
+                    encodeReadAlongTimeline(book.cues(item))
                 }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { null }
             }
-            if (encoded != null) page.timedWords(encoded.first, encoded.second)
+            if (encoded != null) page.installTimeline(encoded)
         }
     }
-    LaunchedEffect(view, mode, attached, displayed.index, location.index, highlightUnit) {
-        snapshotFlow { if (highlightUnit == HighlightUnit.Phrase) playback.phraseMarker else playback.marker }.collect { fragment ->
-            if (attached && mode == Mode.Follow && displayed.index == location.index) view?.highlight(fragment, highlightUnit)
-            else view?.highlight(null)
-            if (attached) playback.anchor?.let { lastAnchor = it }
+    DisposableEffect(view, mode, attached, displayed.index, location.index, highlightUnit, highlightDelay) {
+        val page = view
+        val pageIndex = displayed.index
+        if (page != null && page.chapterPath == book.spine[pageIndex].path &&
+            attached && mode == Mode.Follow && pageIndex == location.index) {
+            val stopObserving = playback.observeReadAlongClock { index, positionMs ->
+                if (playback.chapter == pageIndex && playback.activeBook?.file == file) {
+                    page.highlight(index, positionMs, highlightDelay, highlightUnit)
+                    playback.anchor?.let { lastAnchor = it }
+                } else page.highlight()
+            }
+            onDispose { stopObserving() }
+        } else {
+            page?.highlight()
+            onDispose {}
         }
-    }
-    LaunchedEffect(attached, highlightDelay) {
-        if (attached) playback.highlightDelay = highlightDelay
     }
     LaunchedEffect(playback.speed, attached) { if (attached && speed != playback.speed) speed = playback.speed }
     LaunchedEffect(chapterFailed, audioError, mode, sectionAudio) {

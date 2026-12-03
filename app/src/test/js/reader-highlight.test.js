@@ -20,16 +20,18 @@ test('indexes unsounded words only in the active sentence and honors updated tim
     }
     sentence('a'); sentence('b');
     const document = { body, getElementById: id => byId.get(id) };
-    runInNewContext(readFileSync(require.resolve('../../main/assets/reader-highlight.js'), 'utf8'), {window, document});
-    window.audilegeTimedWords(['a1','a3','b2']);
+    for (const name of ['reader-sync-core','reader-highlight']) {
+        runInNewContext(readFileSync(require.resolve('../../main/assets/' + name + '.js'), 'utf8'), {window, document});
+    }
+    window.audilegeSetTimeline([['a1',0,0,100],['a3',0,100,200],['b2',0,200,300]]);
     assert.equal(queries, 0);
-    window.audilegeHighlight('a1', 'word', false);
+    window.audilegeClock(0, 0, 0, 'word', false);
     assert.deepEqual([...marked].sort(), ['a0','a1','a2']);
-    window.audilegeHighlight('a3', 'word', false);
+    window.audilegeClock(1, 100, 0, 'word', false);
     assert.deepEqual([...marked].sort(), ['a3','a4']);
     assert.equal(queries, 1);
-    window.audilegeTimedWords(['a2','b2']);
-    window.audilegeHighlight('a2', 'word', false);
+    window.audilegeSetTimeline([['a2',0,0,100],['b2',0,100,200]]);
+    window.audilegeClock(0, 0, 0, 'word', false);
     assert.deepEqual([...marked].sort(), ['a0','a1','a2','a3','a4']);
     assert.equal(queries, 2);
 });

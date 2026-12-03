@@ -1,31 +1,21 @@
 package app.yourneeds.foliocue
 
 import org.json.JSONArray
-
-private const val BRIEF_HIGHLIGHT_GAP_MS = 150
+import org.json.JSONObject
 private const val MIN_TRACK_TAIL_MS = 250
 private const val MAX_TRACK_TAIL_MS = 15_000
 
 internal enum class CueAdvance { CONTINUE, NEXT_TRACK, SEEK, FINISHED }
 
-internal data class ReadAlongMarks(val word: String?, val phrase: String?)
-
-/** JSON arrays sent to the WebView: timed anchors and the first anchor after each spoken pause. */
-internal fun encodeTimedWordAnchors(cues: List<Cue>): Pair<String, String> {
-    val ids = JSONArray()
-    val pauses = JSONArray()
-    var previous: Cue? = null
+/** Sent once per chapter. The native player and JavaScript use the same cue order and integer milliseconds. */
+internal fun encodeReadAlongTimeline(cues: List<Cue>): String {
+    val tracks = mutableMapOf<String, Int>()
+    val rows = JSONArray()
     for (cue in cues) {
-        val fragment = cue.fragment
-        if (fragment != null) {
-            ids.put(fragment)
-            if (previous != null && previous.audio == cue.audio && cue.start.toLong() - previous.end >= 200) {
-                pauses.put(fragment)
-            }
-        }
-        previous = cue
+        val track = tracks.getOrPut(cue.audio) { tracks.size }
+        rows.put(JSONArray().put(cue.fragment ?: JSONObject.NULL).put(track).put(cue.start).put(cue.end))
     }
-    return ids.toString() to pauses.toString()
+    return rows.toString()
 }
 
 internal class CueTimeline(private val cues: List<Cue>, restoredIndex: Int) {
@@ -58,29 +48,6 @@ internal class CueTimeline(private val cues: List<Cue>, restoredIndex: Int) {
             if (cue.start < previous.start) return CueAdvance.SEEK
         }
         return CueAdvance.CONTINUE
-    }
-
-    fun fragmentAt(positionMs: Int, highlightDelayMs: Int = 0,
-                   gapLimitMs: Int = BRIEF_HIGHLIGHT_GAP_MS): String? {
-        val target = positionMs.toLong() - highlightDelayMs
-        var at = index
-        while (target < cues[at].start && at > 0 && continuous(at - 1, at)) at--
-        while (target >= visibleEnd(at) && at < cues.lastIndex && continuous(at, at + 1)) at++
-        val clip = cues[at]
-        if (target >= clip.start && target < visibleEnd(at)) return clip.fragment
-        // Keep the previous mark through short gaps between words on the same track.
-        if (at > 0 && target < clip.start && continuous(at - 1, at)) {
-            val previousEnd = visibleEnd(at - 1)
-            if (target >= previousEnd && clip.start - previousEnd <= gapLimitMs)
-                return cues[at - 1].fragment
-        }
-        return null
-    }
-
-    fun readAlongMarks(positionMs: Int, delayMs: Int): ReadAlongMarks {
-        val word = fragmentAt(positionMs, delayMs)
-        val phrase = word ?: fragmentAt(positionMs, delayMs, gapLimitMs = 1500)
-        return ReadAlongMarks(word, phrase)
     }
 
     private fun visibleEnd(at: Int): Int {

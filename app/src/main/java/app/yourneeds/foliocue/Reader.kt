@@ -64,11 +64,12 @@ internal class ReaderPage(
     private var css = ""
     private var appliedStyle: ReaderStyle? = null
     private var deferredParagraphs = false
-    private data class Mark(val anchor: String?, val unit: HighlightUnit)
-    private var currentMark = Mark(null, HighlightUnit.Word)
+    private data class Mark(val index: Int, val positionMs: Int, val delayMs: Int, val unit: HighlightUnit)
+    private var currentMark = Mark(-1, 0, 0, HighlightUnit.Word)
     private var submittedMark: Mark? = null
+    private var nextMarkMs = 0L
     private var markInFlight = false
-    private var timedIds: Pair<String, String>? = null
+    private var timelineRows: String? = null
     private var closed = false
     private var pageDrawPending = false
     private var markPreparing = false
@@ -157,7 +158,7 @@ internal class ReaderPage(
                 if (!documentFailed) measurement?.mark("document")
                 evaluateJavascript(context.assets.open("reader-selection.js").bufferedReader().use { it.readText() }, null)
                 evaluateJavascript(context.assets.open("reader-pages.js").bufferedReader().use { it.readText() }, null)
-                evaluateJavascript(context.assets.open("reader-phrases.js").bufferedReader().use { it.readText() }, null)
+                evaluateJavascript(context.assets.open("reader-sync-core.js").bufferedReader().use { it.readText() }, null)
                 evaluateJavascript(context.assets.open("reader-highlight.js").bufferedReader().use { it.readText() }, null)
                 submittedMark = null
                 documentReady = true
@@ -296,7 +297,7 @@ internal class ReaderPage(
                     invalidate()
                 }
                 if (savedNotes != "[]") evaluateJavascript("window.audilegeSelection && window.audilegeSelection.paint($savedNotes)", null)
-                timedIds?.let { (words, pauses) -> timedWords(words, pauses) }
+                timelineRows?.let(::installTimeline)
                 onReadingActivity()
                 flushHighlight()
                 readyToShow?.invoke()
@@ -519,17 +520,17 @@ internal class ReaderPage(
             else "(() => { const element = $target; if (element) element.scrollIntoView(); })()") { refreshPages() }
     }
 
-    fun timedWords(encodedIds: String, encodedPauses: String) {
-        timedIds = encodedIds to encodedPauses
+    fun installTimeline(rows: String) {
+        timelineRows = rows
         if (!closed && initialized) {
-            evaluateJavascript("window.audilegeTimedWords && window.audilegeTimedWords($encodedIds, $encodedPauses)", null)
+            evaluateJavascript("window.audilegeSetTimeline($rows)", null)
             submittedMark = null
             flushHighlight()
         }
     }
 
-    fun highlight(id: String?, unit: HighlightUnit = HighlightUnit.Word) {
-        currentMark = Mark(id, unit)
+    fun highlight(index: Int = -1, positionMs: Int = 0, delayMs: Int = 0, unit: HighlightUnit = HighlightUnit.Word) {
+        currentMark = Mark(index, positionMs, delayMs, unit)
         flushHighlight()
     }
 
@@ -546,15 +547,21 @@ internal class ReaderPage(
     }
 
     private fun flushHighlight() {
-        if (closed || !initialized || markInFlight || currentMark == submittedMark) return
-        submittedMark = currentMark
+        if (closed || !initialized || timelineRows == null || markInFlight) return
+        val mark = currentMark
+        val previous = submittedMark
+        if (mark == previous || (previous != null && mark.index == previous.index && mark.unit == previous.unit &&
+                mark.delayMs == previous.delayMs && mark.positionMs >= previous.positionMs && mark.positionMs < nextMarkMs)) return
+        submittedMark = mark
         markInFlight = true
-        val target = currentMark.anchor?.let(JSONObject::quote) ?: "null"
-        val script = "window.audilegeHighlight && window.audilegeHighlight($target, ${JSONObject.quote(currentMark.unit.wire)}, $followAudio)"
-        val checkMark = measurement != null && currentMark.anchor != null && !measuredMark && !markPreparing
-        evaluateJavascript(if (checkMark) "$script; Boolean(window.audilegeHighlight && document.getElementById($target))" else script) { found ->
+        val script = "window.audilegeClock(${mark.index},${mark.positionMs},${mark.delayMs},${JSONObject.quote(mark.unit.wire)},$followAudio)"
+        evaluateJavascript(script) { result ->
             markInFlight = false
-            if (checkMark && found == "true" && !closed) {
+            if (closed) return@evaluateJavascript
+            // Both the clock boundary and the selected anchor come from the shared JavaScript module.
+            val reply = runCatching { org.json.JSONArray(result) }.getOrNull()
+            nextMarkMs = reply?.optLong(1, Long.MAX_VALUE) ?: 0L
+            if (submittedMark === mark && measurement != null && reply != null && !reply.isNull(0) && !measuredMark && !markPreparing) {
                 markPreparing = true
                 postVisualStateCallback(1, object : VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
@@ -581,7 +588,7 @@ internal class Narration(
     private val context: Context,
     private val cues: List<Cue>,
     startIndex: Int,
-    private val onMark: (String?, String?) -> Unit,
+    private val onClock: (Int, Int) -> Unit,
     private val onFailure: () -> Unit,
     private val senderGeneration: Long? = null,
     private val nextSectionUsesAudio: suspend (String) -> Boolean,
@@ -620,7 +627,6 @@ internal class Narration(
     private var wantsPlayback = true
     var finished = false
         private set
-    private var highlighted = ReadAlongMarks(null, null)
     private var highlightPositionMs = 0
 
     init { tonePrefs.registerOnSharedPreferenceChangeListener(toneListener) }
@@ -764,7 +770,7 @@ internal class Narration(
         startMs = point.mediaMs
         finished = false
         highlightPositionMs = 0
-        mark()
+        onClock(index, startMs)
         if (audio != oldAudio) {
             closePlayer()
             return true
@@ -773,7 +779,7 @@ internal class Narration(
         return false
     }
 
-    fun tick(delayMs: Int): Boolean {
+    fun tick(): Boolean {
         if (!prepared || seeking) return false
         // MediaPlayer's timestamp is an anchor in the past, while currentPosition follows its media clock.
         val position = remote?.currentPosition ?: player?.currentPosition ?: return false
@@ -784,34 +790,27 @@ internal class Narration(
             CueAdvance.FINISHED -> {
                 finished = true
                 setPlaying(false, tempo)
-                mark()
+                onClock(-1, 0)
             }
             CueAdvance.NEXT_TRACK -> {
                 startMs = timeline.cue.start
-                mark()
+                onClock(-1, 0)
                 closePlayer()
                 return true
             }
             CueAdvance.SEEK -> {
                 startMs = timeline.cue.start
                 highlightPositionMs = 0
-                mark()
+                onClock(-1, 0)
                 seekPlayer()
             }
             CueAdvance.CONTINUE -> {
                 // The platform media clock can briefly report a backwards step between polls.
                 highlightPositionMs = maxOf(highlightPositionMs, position)
-                mark(timeline.readAlongMarks(highlightPositionMs, delayMs))
+                onClock(index, highlightPositionMs)
             }
         }
         return false
-    }
-
-    private fun mark(value: ReadAlongMarks = ReadAlongMarks(null, null)) {
-        if (highlighted != value) {
-            highlighted = value
-            onMark(value.word, value.phrase)
-        }
     }
 
     private fun closePlayer() {

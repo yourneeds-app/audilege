@@ -60,17 +60,15 @@ internal object AudilegePlayback {
     val failed get() = failureMessage != null
     var noNarration by mutableStateOf(false)
         private set
-    var phraseMarker by mutableStateOf<String?>(null)
-        private set
-    var marker by mutableStateOf<String?>(null)
-        private set
+    private var clockIndex = -1
+    private var clockPositionMs = 0
+    private var readAlongListener: ((Int, Int) -> Unit)? = null
     val anchor get() = narration?.anchor ?: heldAnchor
     val fraction get() = narration?.fraction ?: heldFraction
     var progress by mutableStateOf<TrackProgress?>(null)
         private set
     var speed by mutableFloatStateOf(1f)
         private set
-    var highlightDelay = 0
     var sleepEndChapter by mutableStateOf(false)
         private set
     var sleepUntil by mutableLongStateOf(0L)
@@ -105,7 +103,22 @@ internal object AudilegePlayback {
         readerVisible = true
     }
 
-    fun readerVisible(visible: Boolean) { readerVisible = visible }
+    fun readerVisible(visible: Boolean) {
+        readerVisible = visible
+        if (visible) readAlongListener?.invoke(clockIndex, clockPositionMs)
+    }
+
+    fun observeReadAlongClock(listener: (Int, Int) -> Unit): () -> Unit {
+        readAlongListener = listener
+        if (readerVisible) listener(clockIndex, clockPositionMs)
+        return { if (readAlongListener === listener) readAlongListener = null }
+    }
+
+    private fun sampleClock(index: Int, positionMs: Int) {
+        clockIndex = index
+        clockPositionMs = positionMs
+        if (readerVisible) readAlongListener?.invoke(index, positionMs)
+    }
 
     fun setListenEligible(eligible: Boolean) {
         if (listenMode && !eligible && chapterSearch?.isActive == true) {
@@ -236,7 +249,6 @@ internal object AudilegePlayback {
         activeBook = book.copy(mode = Mode.Listen, resumeSession = true)
         journal = prefs?.let { PlaybackJournal(it, book.file, book.online) }
         speed = journal?.rate ?: 1f
-        highlightDelay = prefs?.getInt("${keyOf(book.file.absolutePath)}.highlightDelay",0) ?: 0
         val focusGranted = requestFocus()
         if (!focusGranted || !requestService()) {
             freezeChapter()
@@ -270,8 +282,7 @@ internal object AudilegePlayback {
             rewindOnPlay = false
             replayUntilMs = 0
         }
-        marker = null
-        phraseMarker = null
+        sampleClock(-1, 0)
         if (elapsedOverride == null) progress = null
         failureMessage = null
         noNarration = false
@@ -316,7 +327,7 @@ internal object AudilegePlayback {
                 val marked = resolvedAnchor?.let { target -> marks.indexOfFirst { it.fragment == target }.takeIf { it >= 0 } }
                 val saved = prefs?.getInt("$key.cue.$index", 0) ?: 0
                 val fallback = if (resumeSaved && anchor == null && cfi == null) saved else 0
-                val engine = Narration(ctx, marks, marked ?: fallback, { word, phrase -> marker = word; phraseMarker = phrase },
+                val engine = Narration(ctx, marks, marked ?: fallback, ::sampleClock,
                     ::onFailure, remoteGeneration, nextSectionUsesAudio = { audio ->
                         withContext(Dispatchers.IO) {
                             try { publication.nextSectionUsesAudio(index, audio) }
@@ -361,7 +372,7 @@ internal object AudilegePlayback {
                         pause()
                     }
                     if (playing && !loading && !failed && !engine.finished) {
-                        if (engine.tick(highlightDelay)) attach(opened, engine)
+                        if (engine.tick()) attach(opened, engine)
                         if (engine.finished) {
                             hasPlaybackProgress = true
                             if (chapter == opened.publication.spine.lastIndex) finishedTitle = true
@@ -573,8 +584,6 @@ internal object AudilegePlayback {
         listeningMeter.reset()
         hasPlaybackProgress = true
         if (engine.seek(elapsedMs)) attach(opened, engine, userJump = true)
-        marker = engine.anchor
-        phraseMarker = engine.anchor
         progress = engine.progress()
         checkpoint(syncNow = !playing)
         service?.refresh(force = true)
@@ -801,8 +810,7 @@ internal object AudilegePlayback {
         failureMessage = null
         noNarration = false
         loading = false
-        marker = null
-        phraseMarker = null
+        sampleClock(-1, 0)
         progress = null
         sleep(0)
         service?.stopSession()

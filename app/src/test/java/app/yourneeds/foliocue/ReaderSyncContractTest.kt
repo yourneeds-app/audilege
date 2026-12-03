@@ -7,7 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ReaderSyncContractTest {
-    @Test fun resolvesWordAndPhraseAtSharedPlaybackPositions() {
+    @Test fun sendsTheChapterTimelineAndActualPlaybackSamplesToTheReader() {
         val source = requireNotNull(javaClass.getResourceAsStream("/reader-sync.json"))
         val fixture = source.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
         assertEquals(1, fixture.getInt("version"))
@@ -18,7 +18,7 @@ class ReaderSyncContractTest {
             results.put(case.getString("id"), checkCase(case))
         }
 
-        // The browser comparison uses the actual native results to drive the shipped WebView scripts.
+        // The browser comparison feeds the shipped WebView adapter exactly these native inputs.
         System.getenv("AUDILEGE_SYNC_MARKS")?.let { File(it).writeText(results.toString(), Charsets.UTF_8) }
     }
 
@@ -28,7 +28,16 @@ class ReaderSyncContractTest {
             val cue = entries.getJSONObject(i)
             Cue(cue.nullableString("id"), cue.getString("track"), cue.getInt("begin"), cue.getInt("end"))
         }
-        val (timed, pauses) = encodeTimedWordAnchors(cues)
+        val rows = JSONArray(encodeReadAlongTimeline(cues))
+        assertEquals(entries.length(), rows.length())
+        val trackIds = cues.map { it.audio }.distinct()
+        for (i in cues.indices) {
+            val row = rows.getJSONArray(i)
+            assertEquals(cues[i].fragment, if (row.isNull(0)) null else row.getString(0))
+            assertEquals(cues[i].audio, trackIds[row.getInt(1)])
+            assertEquals(cues[i].start, row.getInt(2))
+            assertEquals(cues[i].end, row.getInt(3))
+        }
         val timeline = CueTimeline(cues, 0)
         val delayMs = case.optInt("delayMs", 0)
         val checks = case.getJSONArray("checks")
@@ -37,17 +46,11 @@ class ReaderSyncContractTest {
             val check = checks.getJSONObject(i)
             val at = check.getInt("at")
             timeline.seek(check.getInt("from"))
-            val marks = when (timeline.advance(at, trackEnded = false)) {
-                CueAdvance.CONTINUE -> timeline.readAlongMarks(at, delayMs)
-                else -> ReadAlongMarks(null, null)
-            }
-            val message = "${case.getString("id")}, sample ${i + 1} at ${at}ms"
-            assertEquals("$message (word)", check.nullableString("word"), marks.word)
-            assertEquals("$message (phrase)", check.nullableString("phrase"), marks.phrase)
-            observations.put(JSONObject().put("word", marks.word ?: JSONObject.NULL)
-                .put("phrase", marks.phrase ?: JSONObject.NULL))
+            assertEquals("${case.getString("id")} at ${at}ms", CueAdvance.CONTINUE,
+                timeline.advance(at, trackEnded = false))
+            observations.put(JSONObject().put("from", timeline.index).put("at", at).put("delayMs", delayMs))
         }
-        return JSONObject().put("ids", JSONArray(timed)).put("pauses", JSONArray(pauses)).put("marks", observations)
+        return JSONObject().put("rows", rows).put("samples", observations)
     }
 
     private fun JSONObject.nullableString(key: String): String? =
