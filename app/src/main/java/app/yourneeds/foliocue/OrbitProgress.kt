@@ -17,14 +17,14 @@ private val groups = mapOf(
 )
 
 private fun JSONObject.forFile(fileId: Long): JSONObject {
-    if (getLong("fileId") != fileId) throw IOException("Unexpected BookOrbit edition")
+    if (getLong("fileId") != fileId) throw IOException("Unexpected edition in server response")
     return this
 }
 
 private fun JSONObject.flatPosition(fileId: Long): JSONObject {
     forFile(fileId)
     val percent = getDouble("percentage")
-    if (percent !in 0.0..100.0) throw IOException("Invalid BookOrbit percentage")
+    if (percent !in 0.0..100.0) throw IOException("Invalid progress percentage")
     val flat = JSONObject().put("percentage", percent).put("updatedAt", get("updatedAt"))
         .put("koreaderProgress", get("koreader"))
     if (has("resumeMode")) flat.put("resumeMode", get("resumeMode"))
@@ -39,7 +39,7 @@ private fun JSONObject.flatPosition(fileId: Long): JSONObject {
 
 private fun JSONObject.onlyEntry(key: String): JSONObject {
     val entries = getJSONArray(key)
-    if (entries.length() != 1) throw IOException("Expected one BookOrbit progress entry")
+    if (entries.length() != 1) throw IOException("Expected one progress entry")
     return entries.getJSONObject(0)
 }
 
@@ -48,7 +48,7 @@ internal fun JSONObject.groupedPosition(fileId: Long) = onlyEntry("items").flatP
 internal fun JSONObject.groupedReceipt(fileId: Long): ProgressReceipt {
     val result = onlyEntry("results").forFile(fileId)
     val status = result.getString("status")
-    if (status != "saved" && status != "superseded") throw IOException("Unrecognized BookOrbit progress result")
+    if (status != "saved" && status != "superseded") throw IOException("Unrecognized progress result")
     return ProgressReceipt(result.getJSONObject("progress").flatPosition(fileId), status == "superseded")
 }
 

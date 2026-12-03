@@ -87,7 +87,7 @@ private fun ProfileCard(profile: Profile, active: Boolean, busy: Boolean, select
                 ProfileSymbol(R.drawable.shelf_profile)
                 Column(Modifier.weight(1f)) {
                     Text(profile.label, style = MaterialTheme.typography.titleLarge)
-                    Text(stringResource(if (profile.accountLogin) R.string.profile_bookorbit else R.string.profile_opds),
+                    Text(stringResource(if (profile.accountLogin) R.string.profile_server_account else R.string.profile_opds),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

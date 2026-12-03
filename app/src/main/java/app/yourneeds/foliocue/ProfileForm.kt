@@ -46,7 +46,7 @@ internal fun ProfileForm(
     var showPassword by remember { mutableStateOf(false) }
     val passwordMask = remember { PasswordVisualTransformation() }
     var local by rememberSaveable { mutableStateOf(original?.localHttp == true) }
-    var accountLogin by rememberSaveable { mutableStateOf(original?.accountLogin ?: true) }
+    val accountLogin = original?.accountLogin ?: true
     var validated by rememberSaveable { mutableStateOf(false) }
     val username = user.text.trim()
     val showLocalOption = offersLocalHttp(server.text)
@@ -155,13 +155,6 @@ internal fun ProfileForm(
                 Button(enabled = !busy, onClick = ::submit,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.signin))
-                }
-                TextButton(enabled = !busy, onClick = {
-                    accountLogin = !accountLogin
-                    showPassword = false
-                    validated = false
-                }) {
-                    Text(stringResource(if (accountLogin) R.string.use_opds else R.string.use_account))
                 }
             }
         }

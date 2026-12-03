@@ -28,7 +28,7 @@ internal data class Profile(
     val api: URI get() {
         val address = URI(server.trim().trimEnd('/'))
         require(address.host != null && address.userInfo == null && address.query == null && address.fragment == null) {
-            "Gib eine vollständige BookOrbit-Adresse ein."
+            "Gib eine vollständige Serveradresse ein."
         }
         require(address.scheme == "https" || (address.scheme == "http" && localHttp && localHost(address.host))) {
             "Verwende HTTPS oder erlaube HTTP ausdrücklich für eine lokale Adresse."
@@ -90,7 +90,7 @@ internal class Catalog(private val profile: Profile, password: String) : Library
                 200 -> return connection.inputStream.use(read)
                 401, 403 -> throw CatalogAccessException(R.string.auth_error)
                 404 -> throw CatalogAccessException(R.string.setup_error)
-                else -> error("BookOrbit antwortet mit HTTP $status.")
+                else -> error("Der Server antwortet mit HTTP $status.")
             }
         } finally { connection.disconnect() }
     }

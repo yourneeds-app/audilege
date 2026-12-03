@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 private const val PAGE_SIZE = 60
 private val excludedContinueStatuses = setOf("unread", "read", "finished", "skimmed", "abandoned")
-internal class OrbitHttp(val status: Int) : Exception("BookOrbit HTTP $status")
+internal class OrbitHttp(val status: Int) : Exception("Server HTTP $status")
 
 internal data class OrbitBook(
     val id: Long, val fileId: Long, val author: String, val description: String,
