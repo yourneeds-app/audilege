@@ -519,21 +519,7 @@ internal fun BookReader(
         if (mode == Mode.Follow && page.chapterPath == item.path) {
             val encoded = withContext(Dispatchers.IO) {
                 try {
-                    val timed = book.cues(item)
-                    val ids = org.json.JSONArray()
-                    val pauses = org.json.JSONArray()
-                    var previous: Cue? = null
-                    for (cue in timed) {
-                        val fragment = cue.fragment
-                        if (fragment != null) {
-                            ids.put(fragment)
-                            if (previous != null && previous.audio == cue.audio && cue.start.toLong() - previous.end >= 200) {
-                                pauses.put(fragment)
-                            }
-                        }
-                        previous = cue
-                    }
-                    ids.toString() to pauses.toString()
+                    encodeTimedWordAnchors(book.cues(item))
                 }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { null }
@@ -548,7 +534,9 @@ internal fun BookReader(
             if (attached) playback.anchor?.let { lastAnchor = it }
         }
     }
-    LaunchedEffect(highlightDelay) { playback.highlightDelay = highlightDelay }
+    LaunchedEffect(attached, highlightDelay) {
+        if (attached) playback.highlightDelay = highlightDelay
+    }
     LaunchedEffect(playback.speed, attached) { if (attached && speed != playback.speed) speed = playback.speed }
     LaunchedEffect(chapterFailed, audioError, mode, sectionAudio) {
         if (chapterFailed || audioError || (mode == Mode.Follow && (sectionAudio == SectionAudio.Failed ||

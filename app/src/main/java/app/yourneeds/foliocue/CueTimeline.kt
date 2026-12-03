@@ -1,10 +1,32 @@
 package app.yourneeds.foliocue
 
+import org.json.JSONArray
+
 private const val BRIEF_HIGHLIGHT_GAP_MS = 150
 private const val MIN_TRACK_TAIL_MS = 250
 private const val MAX_TRACK_TAIL_MS = 15_000
 
 internal enum class CueAdvance { CONTINUE, NEXT_TRACK, SEEK, FINISHED }
+
+internal data class ReadAlongMarks(val word: String?, val phrase: String?)
+
+/** JSON arrays sent to the WebView: timed anchors and the first anchor after each spoken pause. */
+internal fun encodeTimedWordAnchors(cues: List<Cue>): Pair<String, String> {
+    val ids = JSONArray()
+    val pauses = JSONArray()
+    var previous: Cue? = null
+    for (cue in cues) {
+        val fragment = cue.fragment
+        if (fragment != null) {
+            ids.put(fragment)
+            if (previous != null && previous.audio == cue.audio && cue.start.toLong() - previous.end >= 200) {
+                pauses.put(fragment)
+            }
+        }
+        previous = cue
+    }
+    return ids.toString() to pauses.toString()
+}
 
 internal class CueTimeline(private val cues: List<Cue>, restoredIndex: Int) {
     var index: Int = restoredIndex.coerceIn(cues.indices)
@@ -53,6 +75,12 @@ internal class CueTimeline(private val cues: List<Cue>, restoredIndex: Int) {
                 return cues[at - 1].fragment
         }
         return null
+    }
+
+    fun readAlongMarks(positionMs: Int, delayMs: Int): ReadAlongMarks {
+        val word = fragmentAt(positionMs, delayMs)
+        val phrase = word ?: fragmentAt(positionMs, delayMs, gapLimitMs = 1500)
+        return ReadAlongMarks(word, phrase)
     }
 
     private fun visibleEnd(at: Int): Int {

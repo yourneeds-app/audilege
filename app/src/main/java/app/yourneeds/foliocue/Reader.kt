@@ -620,7 +620,7 @@ internal class Narration(
     private var wantsPlayback = true
     var finished = false
         private set
-    private var highlighted: Pair<String?, String?> = null to null
+    private var highlighted = ReadAlongMarks(null, null)
     private var highlightPositionMs = 0
 
     init { tonePrefs.registerOnSharedPreferenceChangeListener(toneListener) }
@@ -764,7 +764,7 @@ internal class Narration(
         startMs = point.mediaMs
         finished = false
         highlightPositionMs = 0
-        mark(null)
+        mark()
         if (audio != oldAudio) {
             closePlayer()
             return true
@@ -784,36 +784,33 @@ internal class Narration(
             CueAdvance.FINISHED -> {
                 finished = true
                 setPlaying(false, tempo)
-                mark(null)
+                mark()
             }
             CueAdvance.NEXT_TRACK -> {
                 startMs = timeline.cue.start
-                mark(null)
+                mark()
                 closePlayer()
                 return true
             }
             CueAdvance.SEEK -> {
                 startMs = timeline.cue.start
                 highlightPositionMs = 0
-                mark(null)
+                mark()
                 seekPlayer()
             }
             CueAdvance.CONTINUE -> {
                 // The platform media clock can briefly report a backwards step between polls.
                 highlightPositionMs = maxOf(highlightPositionMs, position)
-                val word = timeline.fragmentAt(highlightPositionMs, delayMs)
-                val phrase = timeline.fragmentAt(highlightPositionMs, delayMs - 400, gapLimitMs = 1500) ?: word
-                mark(word, phrase)
+                mark(timeline.readAlongMarks(highlightPositionMs, delayMs))
             }
         }
         return false
     }
 
-    private fun mark(word: String?, phrase: String? = word) {
-        val value = word to phrase
+    private fun mark(value: ReadAlongMarks = ReadAlongMarks(null, null)) {
         if (highlighted != value) {
             highlighted = value
-            onMark(word, phrase)
+            onMark(value.word, value.phrase)
         }
     }
 

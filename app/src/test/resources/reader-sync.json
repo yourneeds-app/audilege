@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "phrase-onset",
+      "description": "Wechsel an der gesprochenen Satzteilgrenze. Rücksprung zum ersten Wort.",
+      "sentences": [
+        {"id":"s1","words":[{"id":"a","text":"Bleib","after":" "},{"id":"b","text":"hier,","after":" "},{"id":"c","text":"ich","after":" "},{"id":"d","text":"warte.","after":""}]}
+      ],
+      "cues": [
+        {"id":"a","track":"a.mp3","begin":0,"end":500},
+        {"id":"b","track":"a.mp3","begin":500,"end":1000},
+        {"id":"c","track":"a.mp3","begin":1000,"end":1300},
+        {"id":"d","track":"a.mp3","begin":1300,"end":2200}
+      ],
+      "checks": [
+        {"at":100,"from":0,"word":"a","phrase":"a","words":["a"],"text":"Bleib hier,"},
+        {"at":599,"from":0,"word":"b","phrase":"b","words":["b"],"text":"Bleib hier,"},
+        {"at":600,"from":0,"word":"b","phrase":"b","words":["b"],"text":"Bleib hier,"},
+        {"at":999,"from":1,"word":"b","phrase":"b","words":["b"],"text":"Bleib hier,"},
+        {"at":1000,"from":1,"word":"c","phrase":"c","words":["c"],"text":"ich warte."},
+        {"at":1400,"from":2,"word":"d","phrase":"d","words":["d"],"text":"ich warte."},
+        {"at":100,"from":0,"word":"a","phrase":"a","words":["a"],"text":"Bleib hier,"}
+      ]
+    },
+    {
+      "id": "untimed-short-words",
+      "description": "Kurze Wörter ohne eigene Zeitmarke am Satzanfang, zwischen zwei Ankern und am Satzende. Separater Folgesatz.",
+      "sentences": [
+        {"id":"s1","words":[{"id":"a","text":"Es","after":" "},{"id":"b","text":"ist","after":" "},{"id":"c","text":"so","after":" "},{"id":"d","text":"hell","after":" "},{"id":"g","text":"hier.","after":""}]},
+        {"id":"s2","words":[{"id":"e","text":"Im","after":" "},{"id":"f","text":"Hof.","after":""}]}
+      ],
+      "cues": [
+        {"id":"b","track":"a.mp3","begin":0,"end":700},
+        {"id":"d","track":"a.mp3","begin":700,"end":1200},
+        {"id":"f","track":"a.mp3","begin":1200,"end":2200}
+      ],
+      "checks": [
+        {"at":100,"from":0,"word":"b","phrase":"b","words":["a","b","c"],"text":"Es ist so hell hier."},
+        {"at":700,"from":0,"word":"d","phrase":"d","words":["d","g"],"text":"Es ist so hell hier."},
+        {"at":800,"from":1,"word":"d","phrase":"d","words":["d","g"],"text":"Es ist so hell hier."},
+        {"at":1300,"from":1,"word":"f","phrase":"f","words":["e","f"],"text":"Im Hof."}
+      ]
+    },
+    {
+      "id": "pause-threshold",
+      "description": "Eine Pause von 199 ms trennt den Sinnabschnitt nicht, eine von genau 200 ms trennt ihn.",
+      "sentences": [
+        {"id":"s1","words":[{"id":"a","text":"Links","after":" "},{"id":"b","text":"vom","after":" "},{"id":"c","text":"Tor.","after":""}]}
+      ],
+      "cues": [
+        {"id":"a","track":"a.mp3","begin":0,"end":501},
+        {"id":"b","track":"a.mp3","begin":700,"end":1000},
+        {"id":"c","track":"a.mp3","begin":1200,"end":2000}
+      ],
+      "checks": [
+        {"at":100,"from":0,"word":"a","phrase":"a","words":["a"],"text":"Links vom"},
+        {"at":799,"from":1,"word":"b","phrase":"b","words":["b"],"text":"Links vom"},
+        {"at":800,"from":1,"word":"b","phrase":"b","words":["b"],"text":"Links vom"},
+        {"at":1200,"from":1,"word":"c","phrase":"c","words":["c"],"text":"Tor."}
+      ]
+    },
+    {
+      "id": "overlapping-words",
+      "description": "Die neue Zeitmarke beginnt, während das vorherige Wort laut EPUB noch läuft.",
+      "sentences": [
+        {"id":"s1","words":[{"id":"a","text":"Eins,","after":" "},{"id":"b","text":"zwei,","after":" "},{"id":"c","text":"drei.","after":""}]}
+      ],
+      "cues": [
+        {"id":"a","track":"a.mp3","begin":0,"end":900},
+        {"id":"b","track":"a.mp3","begin":700,"end":1100},
+        {"id":"c","track":"a.mp3","begin":1100,"end":2100}
+      ],
+      "checks": [
+        {"at":699,"from":0,"word":"a","phrase":"a","words":["a"],"text":"Eins,"},
+        {"at":700,"from":0,"word":"b","phrase":"b","words":["b"],"text":"zwei,"},
+        {"at":730,"from":0,"word":"b","phrase":"b","words":["b"],"text":"zwei,"},
+        {"at":900,"from":0,"word":"b","phrase":"b","words":["b"],"text":"zwei,"}
+      ]
+    },
+    {
+      "id": "real-timing",
+      "description": "Zeitabstände aus dem ersten vertonten Abschnitt von Krummer Hund (um 11.000 ms verschoben, erster Cue am Anfang gekürzt). Sämtliche Wörter sind erfunden.",
+      "sentences": [
+        {"id":"s1","words":[{"id":"a","text":"Einmal","after":" "},{"id":"b","text":"klingt","after":" "},{"id":"c","text":"es","after":" "},{"id":"d","text":"an","after":" "},{"id":"e","text":"der","after":" "},{"id":"f","text":"Tür","after":" "},{"id":"g","text":"laut.","after":""}]}
+      ],
+      "cues": [
+        {"id":"a","track":"a.mp3","begin":0,"end":680},
+        {"id":"b","track":"a.mp3","begin":1180,"end":1980},
+        {"id":"c","track":"a.mp3","begin":3680,"end":4100},
+        {"id":"d","track":"a.mp3","begin":4120,"end":4260},
+        {"id":"e","track":"a.mp3","begin":4280,"end":4520},
+        {"id":"f","track":"a.mp3","begin":4540,"end":4760},
+        {"id":"g","track":"a.mp3","begin":4780,"end":5380}
+      ],
+      "checks": [
+        {"at":679,"from":0,"word":"a","phrase":"a","words":["a"],"text":"Einmal"},
+        {"at":700,"from":0,"word":null,"phrase":"a","words":[],"text":"Einmal"},
+        {"at":780,"from":0,"word":null,"phrase":"a","words":[],"text":"Einmal"},
+        {"at":1180,"from":0,"word":"b","phrase":"b","words":["b"],"text":"klingt"},
+        {"at":2150,"from":1,"word":null,"phrase":null,"words":[],"text":""},
+        {"at":3279,"from":1,"word":null,"phrase":null,"words":[],"text":""},
+        {"at":3280,"from":1,"word":null,"phrase":null,"words":[],"text":""},
+        {"at":4119,"from":2,"word":"c","phrase":"c","words":["c"],"text":"es an der Tür laut."},
+        {"at":4120,"from":2,"word":"d","phrase":"d","words":["d"],"text":"es an der Tür laut."},
+        {"at":4261,"from":3,"word":"d","phrase":"d","words":["d"],"text":"es an der Tür laut."},
+        {"at":4280,"from":3,"word":"e","phrase":"e","words":["e"],"text":"es an der Tür laut."}
+      ]
+    },
+    {
+      "id": "audio-track-boundary",
+      "description": "Dieselbe Zeitposition bezeichnet im nächsten Track ein anderes Wort.",
+      "sentences": [
+        {"id":"s1","words":[{"id":"a","text":"Erster","after":" "},{"id":"b","text":"Teil.","after":""}]},
+        {"id":"s2","words":[{"id":"c","text":"Zweiter","after":" "},{"id":"d","text":"Teil.","after":""}]}
+      ],
+      "cues": [
+        {"id":"a","track":"a.mp3","begin":0,"end":700},
+        {"id":"b","track":"a.mp3","begin":700,"end":1100},
+        {"id":"c","track":"b.mp3","begin":0,"end":400},
+        {"id":"d","track":"b.mp3","begin":400,"end":1100}
+      ],
+      "checks": [
+        {"at":800,"from":1,"word":"b","phrase":"b","words":["b"],"text":"Erster Teil."},
+        {"at":0,"from":2,"word":"c","phrase":"c","words":["c"],"text":"Zweiter Teil."},
+        {"at":400,"from":2,"word":"d","phrase":"d","words":["d"],"text":"Zweiter Teil."}
+      ]
+    },
+    {
+      "id": "user-delay",
+      "description": "Ein bewusst eingestellter Versatz verzögert beide Markierungen um 400 ms.",
+      "delayMs": 400,
+      "sentences": [
+        {"id":"s1","words":[{"id":"a","text":"Komm,","after":" "},{"id":"b","text":"bleib.","after":""}]}
+      ],
+      "cues": [
+        {"id":"a","track":"a.mp3","begin":0,"end":900},
+        {"id":"b","track":"a.mp3","begin":900,"end":1800}
+      ],
+      "checks": [
+        {"at":100,"from":0,"word":null,"phrase":null,"words":[],"text":""},
+        {"at":399,"from":0,"word":null,"phrase":null,"words":[],"text":""},
+        {"at":400,"from":0,"word":"a","phrase":"a","words":["a"],"text":"Komm,"},
+        {"at":900,"from":0,"word":"a","phrase":"a","words":["a"],"text":"Komm,"},
+        {"at":1299,"from":1,"word":"a","phrase":"a","words":["a"],"text":"Komm,"},
+        {"at":1300,"from":1,"word":"b","phrase":"b","words":["b"],"text":"bleib."}
+      ]
+    },
+    {
+      "id": "user-advance",
+      "description": "Ein bewusst eingestellter Vorlauf zeigt beide Markierungen 400 ms früher.",
+      "delayMs": -400,
+      "sentences": [
+        {"id":"s1","words":[{"id":"a","text":"Komm,","after":" "},{"id":"b","text":"bleib.","after":""}]}
+      ],
+      "cues": [
+        {"id":"a","track":"a.mp3","begin":0,"end":900},
+        {"id":"b","track":"a.mp3","begin":900,"end":1800}
+      ],
+      "checks": [
+        {"at":0,"from":0,"word":"a","phrase":"a","words":["a"],"text":"Komm,"},
+        {"at":499,"from":0,"word":"a","phrase":"a","words":["a"],"text":"Komm,"},
+        {"at":500,"from":0,"word":"b","phrase":"b","words":["b"],"text":"bleib."},
+        {"at":800,"from":1,"word":"b","phrase":"b","words":["b"],"text":"bleib."},
+        {"at":100,"from":0,"word":"a","phrase":"a","words":["a"],"text":"Komm,"}
+      ]
+    }
+  ]
+}
