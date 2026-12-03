@@ -1,15 +1,12 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#00000000" android:strokeColor="#595959" android:strokeWidth="3"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M29,63 L29,51 C29,37 40,28 54,28 C68,28 79,37 79,51 L79,63" />
-    <path android:fillColor="#595959"
-        android:pathData="M29,52 C26,52 25,54 25,57 L25,64 C25,67 26,69 29,69 L31,69 C33,69 34,68 34,66 L34,55 C34,53 33,52 31,52 Z M79,52 C82,52 83,54 83,57 L83,64 C83,67 82,69 79,69 L77,69 C75,69 74,68 74,66 L74,55 C74,53 75,52 77,52 Z" />
-    <path android:fillColor="#00000000" android:strokeColor="#595959" android:strokeWidth="2.4"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M54,53 C50,49 44,48 38,49 L38,68 C44,67 50,68 54,72 C58,68 64,67 70,68 L70,49 C64,48 58,49 54,53 Z M54,53 L54,72" />
-    <path android:fillColor="#00000000" android:strokeColor="#595959" android:strokeWidth="1.4"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
         android:strokeLineCap="round"
-        android:pathData="M42,55 C45,55 48,56 50,57 M42,60 C45,60 48,61 50,62 M58,57 C60,56 63,55 66,55 M58,62 C60,61 63,60 66,60" />
+        android:pathData="M2.5,15 V12 A9.5,9.5 0,0 1,21.5 12 V15" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M2.5,12.5 H3.5 Q4.5,12.5 4.5,13.7 V18 Q4.5,19.5 3,19.5 H2.5 Q0.5,19.5 0.5,17.5 V14.5 Q0.5,12.5 2.5,12.5 Z M21.5,12.5 H20.5 Q19.5,12.5 19.5,13.7 V18 Q19.5,19.5 21,19.5 H21.5 Q23.5,19.5 23.5,17.5 V14.5 Q23.5,12.5 21.5,12.5 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7"
+        android:strokeLineJoin="round"
+        android:pathData="M12,12.5 Q9.5,10.5 6.3,10.8 V19.2 Q9.5,19 12,21 Q14.5,19 17.7,19.2 V10.8 Q14.5,10.5 12,12.5 Z M12,12.5 V21" />
 </vector>
