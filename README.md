@@ -1,37 +1,72 @@
 # Audilege
 
-Audilege is an Android reader and audiobook player for [BookOrbit](https://bookorbit.app/). Stream books from your server, read along with synchronized text highlighting, and resume from the same passage on another device.
+Audilege is an Android reader and audiobook player for [Audilege Server](https://github.com/yourneeds-app/audilege-server), its only officially supported server. Stream books from your server, read along with synchronized text highlighting, and resume from the same passage on another device.
 
 [Download the latest Android release](https://github.com/yourneeds-app/audilege/releases/latest)
 
+Home shows your most recent title with its cover, progress and last reading or listening mode. Swipe the in-progress shelf to resume up to twelve more titles. Up Next remembers your choice of a cover grid or a list with thumbnails. The Library tab opens the full shelf.
+
 ## Getting started
 
-- Add your BookOrbit server under **Profile → Add profile** and sign in with your existing account. Audilege stores session tokens in encrypted storage and refreshes them when needed. Existing OPDS profiles and **Connect via OPDS** are also supported.
-- Browse the library as a cover grid or a list, search by title or author, and resume the last book you opened. On tablets and other wide screens, the library and book details appear side by side.
-- Choose **Read**, **Listen**, or **Read along** on the book details screen. For compatible BookOrbit books, all three modes can start from the server. Use **Save offline** to keep a copy that can be opened or removed under **Downloads**.
+- Select a word or passage in the reader to look up a word, highlight text or add a note. German definitions and the German–English and English–German dictionaries are included for offline use. The dictionary links inflected forms to headwords. In read-along mode closing the lookup resumes audio if it was playing. Open the reader tools to edit or export your annotations. Audilege Server 0.4.35 or later shares them with the web reader.
+- The listening controls remember speed per book or podcast show. The listening history on this device records manual jumps and sleep timer positions. Podcast options include skipping a show's intro. Subscribed episodes with publisher-supplied chapters or transcripts show these in the player. Timed entries can be selected to seek.
+- Android Auto provides **Continue listening**, **Downloads** and **Up next** through your selected profile. Downloads remain playable offline. A paired vehicle or compatible head unit is required to use its display.
+
+- In **Read** mode, the arrows, a horizontal swipe or a tap near either edge turn one screen-sized page. Tap the chapter and page number to open the contents. **Aa** lets you switch to scrolling.
+- When your Audilege Server library contains podcast episodes, open **Podcasts** in the library or drawer. Select a show to see its episodes with the most recent first.
+
+- Open **Categories → Discover** to browse all titles, or select an available media category. Use **Sort** to change the order. Server and profile selection is at the bottom of the drawer, above Settings.
+- The yearly statistics include a daily activity calendar. Short words without individual timestamps are highlighted alongside a timed word in the same marked sentence when the EPUB provides word spans.
+
+- Under **Profile & server → Add profile**, enter your Audilege Server address and sign in with your server username and password. If you already have a profile, keep using it after the update. Audilege stores session tokens in encrypted storage.
+- While reading along, open **Read-along settings → Highlight text** to choose **Word**, **Phrase** or **Sentence**. Word-level timing comes from the book's audio overlays. Audilege remembers your preference.
+
+- Swipe through the in-progress titles on **Home** and tap a book to resume at its saved position. Browse the full library as a cover grid or a list, or search by title or author. On wide screens, the library and book details appear side by side.
+- Choose **Read**, **Listen**, or **Read along** on the book details screen. Audilege editions with synchronized narration offer all three modes. Use **Save offline** to keep a copy under **Downloads**.
 - Tap the page to show the controls. Under **Aa**, adjust the font, size, line spacing, margins, paper color, and read-along highlighting. Use the table of contents, search, and bookmarks to move between passages.
 - In **Listen**, use the chapter controls, time jumps, playback speed, and sleep timer. Audilege skips text-only sections during playback. The mini-player, connected headphones, and Android media controls can also control playback.
+- Audilege remembers where you paused or stopped listening on this device. In **Settings → Playback**, choose whether to jump back 5, 10, 15, or 30 seconds when you resume. The default is **Off**.
+- Open **Audiobook equalizer** from the player menu while listening or reading along, or from **Settings → Playback**. Try **Clear voice** for a muffled recording, **Warm voice** for a thin voice, or **Gentle treble** for sharp S sounds. Under **Fine-tune**, adjust bass, voice presence, and treble by up to 6 dB each. Changes apply as you listen and are saved on the device. **Off** plays the original sound. The player uses the available Android audio effects for local output and Bluetooth, and processes AirPlay audio before sending it to the receiver.
+- While Audilege is in the foreground, its volume buttons show a short in-app card with the current output, volume bar and percentage. Phone/Bluetooth volume uses the Android media stream; an active AirPlay connection controls that receiver. Open **Audio output** for a slider for the current output. In-app changes do not request the Android volume panel. Background and lock-screen controls keep using the existing Android media session. The volume card follows the current player theme and respects longer accessibility display times.
 - Open **Settings** from the menu to choose English or German, adjust the theme and accent color, enable cover-based colors, and manage update checks.
+- **Profile & server** in the menu shows the selected profile name. Open it or the **Profile** tab to see clearly separated cards with server addresses, account type and the currently selected profile first. Matching profile names and usernames are shown once. Each card offers editing and switching; imported books remain available under **On this device**. Settings stays at the bottom of the menu.
+- **Statistics** opens your current activity year. Choose an activity and a period. Tap a bar to see its recorded time. Streaks count days with recorded activity in your account's timezone. A streak that reached yesterday can continue today.
+
+- To remove a saved login from this device, open **Profile & server → Remove profile** and confirm. This also deletes the book copies held under that profile on this device. Removing the active profile switches the library to **On this device**. Your server account and the server’s library remain available.
+
+### Activity statistics
+
+Statistics show the history confirmed by your selected Audilege Server account. Reading, listening and text-to-speech sessions appear separately. A title contributes to the account history when it is linked to a server edition.
+
+The app queues new activity on the device until the server confirms receipt. Reading time counts while a ready page is visible and focused, up to five minutes after the last interaction. Audio time excludes pauses, buffering and seeks. Your reading position syncs separately, so a jump to another chapter does not add listening time.
+
+Calendar days follow the account timezone, including sessions that span midnight. The period summary shows active titles and days for the selected activity. Your profile totals show completed books and current and longest streaks across the account.
 
 ## Updates
 
-Starting with Audilege 0.4.2, choose **Settings → App updates → Download and install update**. Audilege downloads and checks the APK, then opens the Android installation confirmation. Android may ask for permission the first time you install an update through Audilege.
+When updating **from 0.4.50 or earlier to 0.4.51**, open the official release on the phone, download `Audilege-0.4.51-release.apk`, open it and choose **Update** in the Android installer. Leave Audilege installed so your profiles, settings and offline library carry over. This one-time step is needed because 0.4.50's built-in updater expects the original signing certificate. Android 9 and later can verify the transition to Audilege's dedicated release key. [Download 0.4.51](https://github.com/yourneeds-app/audilege/releases/tag/v0.4.51)
 
-If you are using Audilege 0.4.1 or earlier, download the latest APK from GitHub Releases and install it over your existing copy. The APK uses the same package ID and signing certificate.
+For subsequent updates, choose **Settings → App updates → Download and install update**. Audilege checks the downloaded APK and opens the Android installation confirmation. Android may ask for permission the first time you install an update through Audilege.
 
-## BookOrbit and EPUB support
+If Google Play Protect blocks the APK, dismiss the warning and keep your current installation. Google assesses each APK independently of Android's signing-key checks. [Google Play Protect guidance](https://developers.google.com/android/play-protect/warning-dev-guidance)
 
-Audilege signs in through the BookOrbit account API. It uses the server's EPUB resource and media-overlay endpoints for streaming and the download endpoint when you request an offline copy. If a book has several editions, Audilege prefers an EPUB with media overlays. OPDS supports catalog browsing and offline downloads. HTTPS is the default. You can enable local HTTP for individual profiles.
+## Server profiles and EPUB support
 
-Audilege supports DRM-free EPUBs with XHTML text and optional EPUB 3 media overlays. Highlighting follows the timing marks in each edition. Reading and listening positions sync per BookOrbit account and EPUB edition. Audilege stores pending changes locally and lets you choose which position to keep when devices report conflicting changes. Android provides background playback through the media service. Fixed-layout EPUBs use the standard reader view.
+Audilege signs in to the server address saved in your profile. If a book has several editions, the reader prefers an EPUB with synchronized narration. HTTPS is the default. You can enable local HTTP for individual profiles. Previously saved OPDS profiles can still browse their catalog and open their downloads.
+
+Audilege supports DRM-free EPUBs with XHTML text and optional EPUB 3 media overlays. Highlighting follows the timing marks in each edition. Reading and listening positions sync per account and edition. Audilege stores pending changes locally and lets you choose which position to keep when devices report conflicting changes. Android provides background playback through the media service. Fixed-layout EPUBs use the standard reader view.
+
+Android builds chapter indexes on demand inside the current profile. One index holds audio timings, another maps narration anchors to EPUB text locations and sentence groups. The reader validates the indexed resources when reopening an edition and rebuilds stale or damaged indexes from the EPUB. For streams, validation can require fetching the XML again.
+
+The read-along view applies the reading style during loading for supported XHTML headers. In scrolling mode the WebView can defer layout of offscreen paragraphs in long sequences. Original text anchors remain available for navigation and highlighting. Paginated mode uses full paragraph layout to calculate page boundaries.
 
 ## AirPlay 2
 
-In **Listen**, tap the audio output icon and select a compatible AirPlay 2 receiver on the same Wi-Fi network. Audilege plays audio from BookOrbit or an offline copy and sends it to the receiver.
+In **Listen**, tap the audio output icon and select a compatible AirPlay 2 receiver on the same Wi-Fi network. Audilege sends audio from your server or an offline copy to the receiver.
 
 On Android 11 and later, available receivers also appear in the Audilege media card's output picker. The card can switch devices and adjust volume during a listening session. Availability on the lock screen and in Quick Settings depends on the Android device.
 
-Audilege estimates the current listening position from the stream and its buffering delay. When you switch from AirPlay to **Read** or **Read along**, Audilege pauses playback and opens the corresponding passage. A lost connection also pauses playback. A BookOrbit account profile is required to sync between devices. The audio output picker includes the sender's license notices.
+Audilege estimates the current listening position from the stream and its buffering delay. When you switch from AirPlay to **Read** or **Read along**, Audilege pauses playback and opens the corresponding passage. A lost connection also pauses playback. Use the same Audilege Server account on each device to sync your position. The audio output picker includes the sender's license notices.
 
 ## Build and test
 
@@ -39,9 +74,10 @@ Open the project in Android Studio with JDK 17 or 21, Android SDK 35, and Gradle
 
 ```sh
 gradle testDebugUnitTest assembleDebug lintDebug
+node --test app/src/test/js/reader-pages.test.js
 ```
 
-- [BookOrbit OPDS documentation](https://bookorbit.app/opds/)
+- [Audilege Server setup and user guide](https://github.com/yourneeds-app/audilege-server)
 - [EPUB 3.3 specification](https://www.w3.org/TR/epub-33/)
 - [Android media routing documentation](https://developer.android.com/media/routing)
 - [Build and release instructions](RELEASING.md)
