@@ -258,8 +258,11 @@ internal fun MiniPlayer(covers: CoverStore, prefs: android.content.SharedPrefere
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val chapterLabel = book.publication.chapterTitle(player.chapter)
                         ?: stringResource(R.string.audio_chapter, player.chapter + 1)
-                    if (!chapterLabel.equals(book.publication.title, ignoreCase = true)) {
-                        Text(chapterLabel, style = MaterialTheme.typography.bodySmall,
+                    val second by remember { derivedStateOf { player.progress?.elapsedMs?.div(1000) } }
+                    val detail = listOfNotNull(chapterLabel.takeUnless { it.equals(book.publication.title, ignoreCase = true) },
+                        second?.let { clockLabel(it * 1000L) }).joinToString(" · ")
+                    if (detail.isNotEmpty()) {
+                        Text(detail, style = MaterialTheme.typography.bodySmall,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

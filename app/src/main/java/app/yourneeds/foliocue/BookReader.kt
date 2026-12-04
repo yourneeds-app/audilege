@@ -65,7 +65,7 @@ internal fun BookReader(
     accent: Accent, online: OnlineBook?, serverProgress: JSONObject?,
     covers: CoverStore, ownerScope: kotlinx.coroutines.CoroutineScope, resumeSession: Boolean = false,
     openReadAlong: (() -> Unit)? = null, openMeasurement: ReaderMeasurement? = null, onFinishedReading: () -> Unit,
-    backLabel: Int = R.string.back, close: () -> Unit,
+    backLabel: Int = R.string.back, close: (ShelfTab?) -> Unit,
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("reader", Context.MODE_PRIVATE) }
@@ -342,7 +342,7 @@ internal fun BookReader(
         }
     }
     fun leaveReader() {
-        saveNow(close)
+        saveNow { close(null) }
     }
     val saveOnStop by rememberUpdatedState({ saveNow() })
 
@@ -602,8 +602,13 @@ internal fun BookReader(
     PlayerTheme(mode, colors, book, online, file, covers) {
     AppVolumeFeedback()
     SystemBarAppearance(activity)
-    Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.then(if (controls || mode == Mode.Listen) Modifier.safeDrawingPadding() else Modifier)) {
+    Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0), bottomBar = {
+        if (mode == Mode.Listen) ShelfTabs(tab = null, enabled = true) { target ->
+            saveNow { close(target) }
+        }
+    }) { barPadding ->
+        Column(Modifier.fillMaxSize().padding(barPadding).consumeWindowInsets(barPadding)
+            .then(if (controls || mode == Mode.Listen) Modifier.safeDrawingPadding() else Modifier)) {
             if (controls || mode == Mode.Listen) {
                 FolioBar(stringResource(if (mode == Mode.Listen) R.string.player_title else mode.label),
                     back = ::leaveReader, backLabel = backLabel, overflow = readerMenu) {

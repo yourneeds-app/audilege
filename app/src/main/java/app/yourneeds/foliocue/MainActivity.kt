@@ -292,19 +292,19 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         problem = null
         tab = target
     }
-    fun returnHomeAfterBook() {
+    fun leaveBookForShelf(target: ShelfTab) {
         opened = null
         settings = false
         statistics = false
         form = false
         queueOpen = false
-        navigate(ShelfTab.Home)
+        navigate(target)
     }
     val completion = AudilegePlayback.completion
     LaunchedEffect(completion) {
         if (completion != null) {
             if (opened?.file == completion.file) {
-                if (completion.next == null) returnHomeAfterBook() else {
+                if (completion.next == null) leaveBookForShelf(ShelfTab.Home) else {
                     opened = completion.next
                     details = null
                 }
@@ -436,15 +436,15 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             key(book.file) { BookReader(activity,book.file,book.publication,book.mode,accent,book.online,book.serverProgress,covers,scope,
                 openReadAlong = openReadAlong,
                 openMeasurement = book.measurement,
-                onFinishedReading = ::returnHomeAfterBook,
+                onFinishedReading = { leaveBookForShelf(ShelfTab.Home) },
                 resumeSession = book.resumeSession, backLabel = if (details != null && !settings && !statistics && !form)
-                    R.string.reader_back else R.string.back) {
+                    R.string.reader_back else R.string.back) { target ->
                 val bookKey = keyOf(book.file.absolutePath)
                 val index = readerPrefs.getInt("$bookKey.chapter",0)
                 val chapterPath = book.publication.spine.getOrNull(index)?.path
                 val chapterTitle = book.publication.contents.firstOrNull { it.path == chapterPath }?.label
                 readerPrefs.edit().putInt("$bookKey.shelfChapterIndex",index).putString("$bookKey.shelfChapter",chapterTitle).apply()
-                opened = null
+                if (target == null) opened = null else leaveBookForShelf(target)
             } }
             return@MaterialTheme
         }

@@ -129,7 +129,7 @@ internal data class RecentBook(val item: ShelfItem, val mode: Mode, val chapter:
                               val coverSources: List<() -> InputStream?> = listOf(item.cover), val remainingSeconds: Long? = null)
 
 @Composable
-internal fun ShelfTabs(tab: ShelfTab, enabled: Boolean, onSelect: (ShelfTab) -> Unit) {
+internal fun ShelfTabs(tab: ShelfTab?, enabled: Boolean, onSelect: (ShelfTab) -> Unit) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
         listOf(ShelfTab.Home, ShelfTab.Library, ShelfTab.Downloads).forEach { target ->
             NavigationBarItem(tab == target, { onSelect(target) }, enabled = enabled,
