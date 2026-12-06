@@ -382,7 +382,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 context.contentResolver.openInputStream(uri)?.use { savePublication(it,file) } ?: error("EPUB")
                 OpenBook(file,Publication(file))
             }
-            details = localDetail(book)
+            details = detailsForBook(book)
             opened = book
             storageRevision++
         }
