@@ -105,6 +105,10 @@ internal fun readAlongShelfMode(category: String, filter: String): Mode? =
 internal fun ShelfItem.matchesCategory(filter: String): Boolean =
     filter.isEmpty() || category == filter || readAlongShelfMode(category, filter) != null
 
+internal fun matchesShelfAuthor(credit: String, selected: String): Boolean =
+    selected.isBlank() || credit.trim().equals(selected.trim(), true) ||
+        credit.split(',', ';').any { it.trim().equals(selected.trim(), true) }
+
 internal fun groupedShelf(items: List<ShelfItem>, status: ShelfStatus): List<ShelfItem> {
     val ebooks = items.filter { it.category == "ebook" }.mapNotNull { it.bookId }.toSet()
     val companions = items.filter { it.category == "audio" && it.companionId in ebooks }.groupBy { it.companionId }
@@ -258,7 +262,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
         val filtered = items.filter { (!canFilter || it.matchesCategory(category)) &&
             (!podcastView || showKey.isEmpty() || it.showKey == showKey) &&
             (!home || it.category != "podcast") &&
-            (facetAuthor.isEmpty() || it.author.equals(facetAuthor, true)) &&
+            matchesShelfAuthor(it.author, facetAuthor) &&
             (facetSeries.isEmpty() || it.series.equals(facetSeries, true)) &&
             (facetNarrator.isEmpty() || it.narrator.equals(facetNarrator, true)) &&
             (it.title.contains(term, true) || it.author.contains(term, true) || it.showTitle.contains(term, true) ||

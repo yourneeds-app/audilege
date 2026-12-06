@@ -65,7 +65,7 @@ internal fun BookReader(
     accent: Accent, online: OnlineBook?, serverProgress: JSONObject?,
     covers: CoverStore, ownerScope: kotlinx.coroutines.CoroutineScope, resumeSession: Boolean = false,
     openReadAlong: (() -> Unit)? = null, openMeasurement: ReaderMeasurement? = null, onFinishedReading: () -> Unit,
-    backLabel: Int = R.string.back, close: (ShelfTab?) -> Unit,
+    backLabel: Int = R.string.back, close: (Mode, ShelfTab?) -> Unit,
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("reader", Context.MODE_PRIVATE) }
@@ -342,7 +342,7 @@ internal fun BookReader(
         }
     }
     fun leaveReader() {
-        saveNow { close(null) }
+        saveNow { close(mode, null) }
     }
     val saveOnStop by rememberUpdatedState({ saveNow() })
 
@@ -604,14 +604,14 @@ internal fun BookReader(
     SystemBarAppearance(activity)
     Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0), bottomBar = {
         if (mode == Mode.Listen) ShelfTabs(tab = null, enabled = true) { target ->
-            saveNow { close(target) }
+            saveNow { close(mode, target) }
         }
     }) { barPadding ->
         Column(Modifier.fillMaxSize().padding(barPadding).consumeWindowInsets(barPadding)
             .then(if (controls || mode == Mode.Listen) Modifier.safeDrawingPadding() else Modifier)) {
             if (controls || mode == Mode.Listen) {
                 FolioBar(stringResource(if (mode == Mode.Listen) R.string.player_title else mode.label),
-                    back = ::leaveReader, backLabel = backLabel, overflow = readerMenu) {
+                    back = ::leaveReader, backLabel = if (mode == Mode.Listen) R.string.reader_back else backLabel, overflow = readerMenu) {
                     if (mode == Mode.Listen) ListenOutputButton()
                     if (mode == Mode.Listen) IconButton(onClick = { dialog = R.string.contents }) {
                         Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.List, stringResource(R.string.contents))

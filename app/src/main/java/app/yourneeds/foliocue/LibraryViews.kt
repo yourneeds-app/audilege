@@ -204,7 +204,7 @@ internal fun DetailScreen(
     val online = book.onlineBook
     val publication = book.publication
     val title = book.entry.title.ifBlank { publication?.title.orEmpty() }
-    val author = online?.detail?.author.orEmpty().ifBlank { publication?.author.orEmpty() }.ifBlank { book.entry.author }
+    val author = book.entry.author.ifBlank { online?.detail?.author.orEmpty() }.ifBlank { publication?.author.orEmpty() }
     val rawDescription = online?.detail?.description.orEmpty().ifBlank { publication?.description.orEmpty() }
     val description = remember(rawDescription) { Html.fromHtml(rawDescription, Html.FROM_HTML_MODE_COMPACT).toString().trim() }
     val offline = remember(book.localFile, storageRevision) { book.localFile.isFile }

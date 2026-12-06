@@ -42,10 +42,10 @@ class OrbitCatalogTest {
                     calls += "$route $auth ${body.getJSONObject("pagination").getInt("page")}"
                     if (auth == "Bearer initial") 401 to "{}" else 200 to """
                         {"items":[
-                          {"id":41,"title":"Example EPUB","files":[{"id":8,"format":"epub"}]},
+                          {"id":41,"title":"Example EPUB","authors":[{"name":"Benedict Jacka"}],"metadata":{"series":"Alex Verus"},"files":[{"id":8,"format":"epub"}]},
                           {"id":42,"title":"Audio only","files":[{"id":9,"format":"mp3"}]},
                           {"id":43,"title":"Test episode","category":"podcast","cover":true,"coverRevision":"show-v2","podcast":{"show":"Test show","key":"test-feed","published":1777000000,"subscriptionId":7},
-                           "files":[{"id":10,"role":"primary","format":"epub","mediaOverlay":{"available":true}}]}
+                           "metadata":{"authors":["One Writer","Another Writer"]},"files":[{"id":10,"role":"primary","format":"epub","mediaOverlay":{"available":true}}]}
                         ],"total":61,"page":0,"size":60}
                     """.trimIndent()
                 }
@@ -70,7 +70,12 @@ class OrbitCatalogTest {
             assertEquals(listOf("Example EPUB", "Test episode"), page.entries.map { it.title })
             assertEquals(URI("${profile.api}/books/41"), page.entries.first().url)
             assertEquals(8L, page.entries.first().editionFileId)
+            assertEquals("Benedict Jacka", page.entries.first().author)
+            assertEquals(listOf("Example EPUB"), page.entries.filter { matchesShelfAuthor(it.author, "Benedict Jacka") }.map { it.title })
             val podcast = page.entries.last()
+            assertEquals("One Writer, Another Writer", podcast.author)
+            assertEquals(true, matchesShelfAuthor(podcast.author, "another writer"))
+            assertEquals(false, matchesShelfAuthor(podcast.author, "Writer"))
             assertEquals("podcast", podcast.category)
             assertEquals("Test show", podcast.showTitle)
             assertEquals("test-feed", podcast.showKey)

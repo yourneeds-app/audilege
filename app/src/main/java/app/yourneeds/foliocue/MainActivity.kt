@@ -269,14 +269,24 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
     }
     val catalogById = remember(history) { history.flatMap { it.page.entries }.filter { it.book }
         .associateBy { it.url.path.substringAfterLast('/').toLongOrNull() } }
-    fun localDetail(book: OpenBook): BookDetail {
+    fun detailsForBook(book: OpenBook): BookDetail {
         val publication = book.publication
-        val online = OfflineBooks.online(readerPrefs,book.file,catalog as? OrbitCatalog)
+        val online = book.online ?: OfflineBooks.online(readerPrefs,book.file,orbit)
         val local = OfflineBooks.localEntry(readerPrefs,book.file,publication)
         val remote = online?.detail?.id?.let(catalogById::get)
-        val entry = remote?.let { local.copy(played = it.played, readingPercent = it.readingPercent, updated = it.updated,
-            podcastCover = it.podcastCover) } ?: local
+        val entry = remote ?: online?.let { connection ->
+            val info = connection.detail
+            local.copy(url = connection.catalog.bookUrl(info.id), title = info.title.ifBlank { local.title },
+                author = info.author.ifBlank { local.author }, category = info.category.ifBlank { local.category },
+                series = info.series, narrator = info.narrator, coverRevision = info.coverRevision,
+                podcastCover = info.podcastCover ?: local.podcastCover, editionFileId = info.fileId)
+        } ?: local
+        if (online != null && publication.audioStream != null) {
+            return BookDetail(entry, online, book.file, publication, companion = entry.companionId?.let(catalogById::get),
+                coverKey = coverKey(entry), coverLoader = { cover(entry) })
+        }
         return BookDetail(entry,online,book.file,publication,
+            companion = entry.companionId?.let(catalogById::get),
             preferLocal = true, coverKey = if (entry.podcastCover != null && orbit != null) orbit.coverKey(entry) else localCoverKey(book.file),
             coverLoader = { if (entry.podcastCover != null && orbit != null) orbit.podcastCover(entry.podcastCover)
                 else publication.cover?.let(publication::open) })
@@ -315,7 +325,6 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
     fun browseFacet(author: String = "", series: String = "", narrator: String = "") {
         navigate(ShelfTab.Library)
         libraryCategory = ""
-        if (history.size > 1) history = history.take(1)
         facetAuthor = author
         facetSeries = series
         facetNarrator = narrator
@@ -438,13 +447,23 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 openMeasurement = book.measurement,
                 onFinishedReading = { leaveBookForShelf(ShelfTab.Home) },
                 resumeSession = book.resumeSession, backLabel = if (details != null && !settings && !statistics && !form)
-                    R.string.reader_back else R.string.back) { target ->
+                    R.string.reader_back else R.string.back) { mode, target ->
                 val bookKey = keyOf(book.file.absolutePath)
                 val index = readerPrefs.getInt("$bookKey.chapter",0)
                 val chapterPath = book.publication.spine.getOrNull(index)?.path
                 val chapterTitle = book.publication.contents.firstOrNull { it.path == chapterPath }?.label
                 readerPrefs.edit().putInt("$bookKey.shelfChapterIndex",index).putString("$bookKey.shelfChapter",chapterTitle).apply()
-                if (target == null) opened = null else leaveBookForShelf(target)
+                if (target != null) leaveBookForShelf(target) else {
+                    if (mode == Mode.Listen) {
+                        details = details?.takeIf { it.localFile == book.file } ?: detailsForBook(book)
+                        settings = false
+                        statistics = false
+                        form = false
+                        queueOpen = false
+                        problem = null
+                    }
+                    opened = null
+                }
             } }
             return@MaterialTheme
         }
@@ -495,14 +514,15 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             val shelfMode = readAlongShelfMode(entry.category, selectedCategory)
             val caption = if (tab == ShelfTab.Downloads) stringResource(R.string.shelf_offline_size,
                 Formatter.formatFileSize(context,item.file.length())) else ""
-            ShelfItem(item.file.absolutePath,item.publication.title,item.publication.author,
+            val catalogEntry = OfflineBooks.online(readerPrefs,item.file,orbit)?.detail?.id?.let(catalogById::get)
+            ShelfItem(item.file.absolutePath,item.publication.title,catalogEntry?.author.orEmpty().ifBlank { item.publication.author },
                 { when {
                     shelfMode == Mode.Listen -> item.publication.audiobookCover?.let(item.publication::open)
                     entry.podcastCover != null && orbit != null -> orbit.podcastCover(entry.podcastCover)
                     else -> item.publication.cover?.let(item.publication::open)
-                } }, { details = localDetail(item).copy(shelfMode = shelfMode); problem = null },caption,
+                } }, { details = detailsForBook(item).copy(shelfMode = shelfMode); problem = null },caption,
                 entry.category, entry.added ?: item.file.lastModified(), entry.showKey, entry.showTitle,
-                played = entry.played || OfflineBooks.online(readerPrefs,item.file,orbit)?.detail?.id?.let { catalogById[it]?.played } == true,
+                played = entry.played || catalogEntry?.played == true,
                 percent = readerPrefs.getFloat("${keyOf(item.file.absolutePath)}.shelfPercent", 0f).toDouble(),
                 coverKey = when {
                     shelfMode == Mode.Listen -> localCoverKey(item.file) + ":audio"
@@ -566,7 +586,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             val entries = remember(history) { history.flatMap { it.page.entries } }
             continueReadingBooks(readerPrefs, display, streams, folder, library, entries, selected, orbit, snapshot, reload, ::cover) { localBook, entry, mode ->
                 if (localBook != null) {
-                    val local = localDetail(localBook)
+                    val local = detailsForBook(localBook)
                     val detail = if (entry != null) local.copy(entry = entry) else local
                     details = detail
                     openDetail(detail, mode, local = true, refreshProgress = detail.onlineBook != null && current != null)
@@ -616,7 +636,15 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 DetailScreen(d,covers,readerPrefs,busy,problem,storageRevision,
                     close = { details = null; problem = null },
                     openCompanion = { showDetails(it) },
-                    browseAuthor = { browseFacet(author = it) },
+                    browseAuthor = { author ->
+                        // Older cached shelves and some feeds only supply the creator inside the EPUB.
+                        if (d.entry.author.isBlank()) history = history.map { screen ->
+                            screen.copy(page = screen.page.copy(entries = screen.page.entries.map { entry ->
+                                if (entry.url == d.entry.url && entry.author.isBlank()) entry.copy(author = author) else entry
+                            }))
+                        }
+                        browseFacet(author = author)
+                    },
                     browseSeries = { browseFacet(series = it) },
                     browseNarrator = { browseFacet(narrator = it) },
                     toggleFinished = toggleFinished,

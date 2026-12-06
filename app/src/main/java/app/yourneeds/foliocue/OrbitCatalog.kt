@@ -233,11 +233,13 @@ internal class OrbitCatalog(
         return catalogEntry(book, edition, edition, percent)
     }
 
+    fun bookUrl(id: Long) = URI("$api/books/$id")
+
     private fun catalogEntry(book: JSONObject, edition: Long?, primary: Long?, percent: Double?): CatalogEntry? {
         val id = book.optLong("id")
         if (id <= 0) return null
         val title = book.optString("title").ifBlank { book.optJSONObject("metadata")?.optString("title").orEmpty() }
-        return CatalogEntry(title.ifBlank { "#$id" }, URI("$api/books/$id"), true, author(book),
+        return CatalogEntry(title.ifBlank { "#$id" }, bookUrl(id), true, author(book),
             editionFileId = edition, primaryFileId = primary, readingPercent = percent, category = book.optString("category"),
             coverRevision = book.optString("coverRevision"),
             podcastCover = book.podcastCover(),
@@ -518,7 +520,8 @@ internal class OrbitCatalog(
 
         private fun author(book: JSONObject): String {
             val meta = book.optJSONObject("metadata") ?: book
-            return people(meta, "authors").ifBlank { meta.text("author") }
+            return people(book, "authors").ifBlank { book.text("author") }
+                .ifBlank { people(meta, "authors") }.ifBlank { meta.text("author") }.trim()
         }
 
         private fun JSONObject.text(field: String) = if (isNull(field)) "" else optString(field, "")
