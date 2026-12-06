@@ -509,6 +509,18 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             ShelfTab.Discover -> category
             else -> ""
         }
+        val activeFile = AudilegePlayback.activeBook?.file?.takeIf { it.parentFile == folder }
+        val activeKey = remember(activeFile) { activeFile?.let { keyOf(it.absolutePath) } }
+        val activePercent = activeKey?.let { key ->
+            watchPreference(readerPrefs, setOf("$key.shelfPercent")) {
+                readerPrefs.getFloat("$key.shelfPercent", -1f)
+            }
+        }
+        fun progressFor(key: String, entry: CatalogEntry?): Double {
+            val saved = if (key == activeKey && activePercent != null) activePercent else readerPrefs.getFloat("$key.shelfPercent", -1f)
+            return shelfProgressPercent(saved.toDouble(), readerPrefs.getLong("$key.shelfProgressAt", 0L),
+                readerPrefs.contains("$key.sync.pending"), entry)
+        }
         val local = library.map { item ->
             val entry = OfflineBooks.localEntry(readerPrefs, item.file, item.publication)
             val shelfMode = readAlongShelfMode(entry.category, selectedCategory)
@@ -523,7 +535,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 } }, { details = detailsForBook(item).copy(shelfMode = shelfMode); problem = null },caption,
                 entry.category, entry.added ?: item.file.lastModified(), entry.showKey, entry.showTitle,
                 played = entry.played || catalogEntry?.played == true,
-                percent = readerPrefs.getFloat("${keyOf(item.file.absolutePath)}.shelfPercent", 0f).toDouble(),
+                percent = progressFor(keyOf(item.file.absolutePath), catalogEntry),
                 coverKey = when {
                     shelfMode == Mode.Listen -> localCoverKey(item.file) + ":audio"
                     entry.podcastCover != null && orbit != null -> orbit.coverKey(entry)
@@ -559,13 +571,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 seriesAction = entry.series.takeIf(String::isNotBlank)?.let { name -> { browseFacet(series = name) } },
                 narrator = entry.narrator, played = entry.played,
                 coverKey = if (shelfMode == Mode.Listen) coverKey(entry) + ":audio" else coverKey(entry), shelfMode = shelfMode,
-                percent = progressKeys[entry]?.let { key ->
-                    val localPercent = readerPrefs.getFloat("$key.shelfPercent", 0f).toDouble()
-                    if (readerPrefs.contains("$key.sync.pending") || entry.readingPercent == null ||
-                        (localPercent >= 100.0 && readerPrefs.getLong("$key.shelfProgressAt", 0L) > (entry.updated ?: 0L))) {
-                        localPercent
-                    } else entry.readingPercent
-                } ?: entry.readingPercent ?: 0.0,
+                percent = progressKeys[entry]?.let { progressFor(it, entry) } ?: entry.readingPercent ?: 0.0,
                 narratorAction = entry.narrator.takeIf(String::isNotBlank)?.let { name -> { browseFacet(narrator = name) } },
                 resume = { showDetails(entry, entry.resumeMode ?: when (entry.category) {
                     "audio", "podcast" -> Mode.Listen

@@ -52,11 +52,23 @@ internal data class ShelfItem(val key: String, val title: String, val author: St
     val bookId: Long? = null, val companionId: Long? = null, val authorAction: (() -> Unit)? = null,
     val seriesAction: (() -> Unit)? = null, val narrator: String = "", val percent: Double = 0.0,
     val played: Boolean = false, val narratorAction: (() -> Unit)? = null, val resume: (() -> Unit)? = null,
-    val coverKey: String = key, val shelfMode: Mode? = null, val modeAction: ((Mode) -> Unit)? = null)
+    val coverKey: String = key, val shelfMode: Mode? = null, val modeAction: ((Mode) -> Unit)? = null) {
+    val finished get() = played || percent >= 100.0
+    val progressFraction: Float? get() =
+        if (!finished && percent > 0.0) (percent / 100.0).toFloat() else null
+}
 
 internal data class QueueTitle(val id: Long, val title: String)
 
 internal enum class ShelfStatus { All, Started, Finished }
+
+internal fun shelfProgressPercent(local: Double, savedAt: Long, pending: Boolean, entry: CatalogEntry?): Double {
+    val server = entry?.readingPercent
+    if (local !in 0.0..100.0) return server ?: 0.0
+    if (server == null || pending) return local
+    // The catalog can still contain the position from before a successful playback sync.
+    return if (savedAt > (entry.updated ?: 0L)) local else server
+}
 
 @Composable
 private fun <T> ShelfFilterRows(options: List<Pair<T, Int>>, selected: T, select: (T) -> Unit) {
@@ -122,8 +134,8 @@ internal fun groupedShelf(items: List<ShelfItem>, status: ShelfStatus): List<She
         display.takeIf {
             when (status) {
                 ShelfStatus.All -> true
-                ShelfStatus.Started -> !it.played && it.percent > 0.0 && it.percent < 100.0
-                ShelfStatus.Finished -> it.played || it.percent >= 100.0
+                ShelfStatus.Started -> it.progressFraction != null
+                ShelfStatus.Finished -> it.finished
             }
         }
     }

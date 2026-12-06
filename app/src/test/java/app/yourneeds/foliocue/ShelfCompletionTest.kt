@@ -9,6 +9,24 @@ class ShelfCompletionTest {
     private val ebook = ShelfItem("ebook", "Title", "Author", { null }, {}, category = "ebook", bookId = 7)
     private val audio = ebook.copy(key = "audio", category = "audio", bookId = 9, companionId = 7)
 
+    @Test fun coverProgressMatchesTheStartedFilterAndFinishedBadge() {
+        assertEquals(.25f, ebook.copy(percent = 25.0).progressFraction)
+        assertEquals(null, ebook.progressFraction)
+        assertEquals(null, ebook.copy(played = true, percent = 25.0).progressFraction)
+        assertEquals(null, ebook.copy(percent = 100.0).progressFraction)
+        assertEquals(null, ebook.copy(percent = Double.NaN).progressFraction)
+        assertEquals(.5f, groupedShelf(listOf(ebook, audio.copy(percent = 50.0)), ShelfStatus.Started).single().progressFraction)
+    }
+
+    @Test fun coverProgressUsesTheLatestSavedPositionIncludingBackwardSeeks() {
+        val entry = CatalogEntry("Probe", java.net.URI("https://test.invalid/books/1"), true, readingPercent = 75.0, updated = 100L)
+        assertEquals(25.0, shelfProgressPercent(25.0, 110, false, entry), 0.0)
+        assertEquals(75.0, shelfProgressPercent(25.0, 95, false, entry), 0.0)
+        assertEquals(25.0, shelfProgressPercent(25.0, 95, true, entry), 0.0)
+        assertEquals(75.0, shelfProgressPercent(-1.0, 0, false, entry), 0.0)
+        assertEquals(25.0, shelfProgressPercent(25.0, 100, false, null), 0.0)
+    }
+
     @Test fun finishedReadAlongAppearsOnceUnderAllAndInEachPlayableCategory() {
         val aligned = ebook.copy(key = "aligned", category = "audilege", bookId = 11)
         val podcast = audio.copy(key = "podcast", category = "podcast", bookId = 13, companionId = null)

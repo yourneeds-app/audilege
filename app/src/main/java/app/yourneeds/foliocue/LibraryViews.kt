@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -145,17 +146,31 @@ internal fun savedMode(prefs: SharedPreferences, file: File, publication: Public
 @Composable
 internal fun LibraryTile(item: ShelfItem, covers: CoverStore, list: Boolean, enabled: Boolean, open: () -> Unit) {
     val square = item.category == "audio" || item.category == "podcast" || item.shelfMode == Mode.Listen
-    val artwork: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier) {
-            BookCover(item.title, covers, item.coverKey, item.cover, Modifier.matchParentSize(), crop = item.category == "podcast" || item.shelfMode == Mode.Listen)
-            if (item.played || item.percent >= 100.0) {
-                Surface(modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(24.dp),
-                    shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Check, stringResource(if (item.category == "podcast") R.string.podcast_played else R.string.shelf_finished), Modifier.size(16.dp))
+    val artwork: @Composable () -> Unit = {
+        Column(if (list) Modifier.width(54.dp) else Modifier.fillMaxWidth()) {
+            val ratio = when {
+                square -> 1f
+                list -> .70f
+                else -> .72f
+            }
+            Box(Modifier.fillMaxWidth().aspectRatio(ratio)) {
+                BookCover(item.title, covers, item.coverKey, item.cover, Modifier.matchParentSize(), crop = item.category == "podcast" || item.shelfMode == Mode.Listen)
+                if (item.finished) {
+                    Surface(modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(24.dp),
+                        shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Check, stringResource(if (item.category == "podcast") R.string.podcast_played else R.string.shelf_finished), Modifier.size(16.dp))
+                        }
                     }
                 }
             }
+            val progress = item.progressFraction
+            if (progress != null) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(3.dp).progressSemantics(progress)
+                    .clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant)) {
+                    Spacer(Modifier.widthIn(min = 1.dp).fillMaxWidth(progress).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                }
+            } else if (!list) Spacer(Modifier.height(9.dp))
         }
     }
     Surface(onClick = open, enabled = enabled, color = MaterialTheme.colorScheme.background,
@@ -183,10 +198,10 @@ internal fun LibraryTile(item: ShelfItem, covers: CoverStore, list: Boolean, ena
         }
         if (list) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            artwork(Modifier.width(54.dp).aspectRatio(if (square) 1f else .70f))
+            artwork()
             description()
-        } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            artwork(Modifier.fillMaxWidth().aspectRatio(if (square) 1f else .72f))
+        } else Column {
+            artwork()
             description()
         }
     }
