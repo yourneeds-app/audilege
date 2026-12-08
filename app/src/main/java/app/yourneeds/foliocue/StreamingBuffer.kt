@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import kotlinx.coroutines.CompletableDeferred
@@ -30,13 +31,13 @@ internal fun streamWindowMs(speed: Float) = (STREAM_WINDOW_MS * speed).toLong()
 internal class StreamingBuffer(context: Context, val book: Publication) {
     private val maximumBytes = (Runtime.getRuntime().maxMemory() / 6)
         .coerceIn(8L shl 20, 64L shl 20).toInt()
-    private val base = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(STREAM_WINDOW_MS, 4 * STREAM_WINDOW_MS, 1500, 2500)
-        .setTargetBufferBytes(maximumBytes).setBackBuffer(0, false).build()
-    private val control = object : LoadControl by base {
+    private val control = object : DefaultLoadControl(
+        DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE), STREAM_WINDOW_MS, 2 * STREAM_WINDOW_MS,
+        1500, 2500, maximumBytes, false, 0, false
+    ) {
         override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
             parameters.bufferedDurationUs < streamWindowMs(parameters.playbackSpeed) * 1000 &&
-                base.shouldContinueLoading(parameters)
+                super.shouldContinueLoading(parameters)
     }
     private val player = ExoPlayer.Builder(context).setLoadControl(control)
         .setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
