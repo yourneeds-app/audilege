@@ -601,6 +601,7 @@ internal class Narration(
     val fraction get() = fractionAt(progress())
     val anchor get() = timeline.cue.fragment
     private var player: MediaPlayer? = null
+    private var buffered: StreamingBuffer? = null
     private var remote: AirPlayTrack? = null
     private val tonePrefs = context.getSharedPreferences("reader", Context.MODE_PRIVATE)
     private var tone = AudiobookTone.read(tonePrefs)
@@ -609,6 +610,7 @@ internal class Narration(
         if (key == null || key == AudiobookTone.KEY) {
             tone = AudiobookTone.read(tonePrefs)
             remote?.setTone(tone)
+            buffered?.let { if (prepared) equalizer.apply(it.sessionId, tone) }
             val current = player
             if (current != null && prepared) equalizer.apply(current, tone)
         }
@@ -633,7 +635,7 @@ internal class Narration(
 
     fun progress(): TrackProgress {
         if (finished) return TrackProgress(clock.duration, clock.duration)
-        val ms = if (prepared && !seeking) remote?.currentPosition ?: player?.currentPosition ?: startMs else startMs
+        val ms = if (prepared && !seeking) buffered?.position ?: remote?.currentPosition ?: player?.currentPosition ?: startMs else startMs
         return TrackProgress(clock.elapsed(index, ms), clock.duration)
     }
 
@@ -650,6 +652,19 @@ internal class Narration(
         val generation = senderGeneration
         if (generation != null) attachRemote { AirPlayTrack.online(context, generation, stream, refresh, onFailure) }
         else attach { current -> current.setDataSource(context, Uri.parse(stream.url.toString()), stream.headers) }
+    }
+
+    suspend fun attach(buffer: StreamingBuffer) {
+        closePlayer()
+        buffered = buffer
+        buffer.open(audio, startMs)
+        val tail = timeline.unmarkedTrackTail(buffer.duration)
+        if (tail != null && !nextSectionUsesAudio(audio)) waitForTrackEndAt = tail
+        buffer.onError = onFailure
+        buffer.onSession = { id -> equalizer.close(); equalizer.apply(id, tone) }
+        equalizer.apply(buffer.sessionId, tone)
+        prepared = true
+        buffer.play(wantsPlayback, tempo)
     }
 
     private suspend fun attachRemote(create: () -> AirPlayTrack) {
@@ -715,6 +730,7 @@ internal class Narration(
     fun setPlaying(playing: Boolean, speed: Float) {
         wantsPlayback = playing
         tempo = speed
+        buffered?.let { if (prepared) it.play(playing, speed); return }
         remote?.let { it.setPlaying(playing, speed); return }
         val current = player ?: return
         if (!prepared) return
@@ -735,6 +751,7 @@ internal class Narration(
     }
 
     private fun seekPlayer() {
+        buffered?.let { it.seek(startMs); it.play(wantsPlayback, tempo); return }
         remote?.let { it.seek(startMs, clock.mediaEnd(index), wantsPlayback, tempo); return }
         val current = player ?: return
         ended = false
@@ -782,8 +799,8 @@ internal class Narration(
     fun tick(): Boolean {
         if (!prepared || seeking) return false
         // MediaPlayer's timestamp is an anchor in the past, while currentPosition follows its media clock.
-        val position = remote?.currentPosition ?: player?.currentPosition ?: return false
-        val completed = remote?.ended ?: ended
+        val position = buffered?.position ?: remote?.currentPosition ?: player?.currentPosition ?: return false
+        val completed = buffered?.ended ?: remote?.ended ?: ended
         ended = false
         val waitAt = if (remote != null && remote?.keepTail != true) null else waitForTrackEndAt
         when (timeline.advance(position, completed, waitAt)) {
@@ -814,6 +831,8 @@ internal class Narration(
     }
 
     private fun closePlayer() {
+        buffered?.detach()
+        buffered = null
         remote?.close()
         remote = null
         val current = player

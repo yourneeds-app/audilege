@@ -11,7 +11,9 @@ internal class LocalPlaybackEqualizer(private val onUnavailable: (Boolean) -> Un
     private var effect: AudioEffect? = null
     private var tone = AudiobookTone()
 
-    fun apply(player: MediaPlayer, requested: AudiobookTone) {
+    fun apply(player: MediaPlayer, requested: AudiobookTone) = apply(player.audioSessionId, requested)
+
+    fun apply(sessionId: Int, requested: AudiobookTone) {
         tone = requested
         if (tone.flat) {
             close()
@@ -19,13 +21,12 @@ internal class LocalPlaybackEqualizer(private val onUnavailable: (Boolean) -> Un
         }
         try {
             // Session zero is the device-wide output mix and must never be used here.
-            val sessionId = player.audioSessionId
             require(sessionId > 0)
             val existing = effect
-            if (existing is DynamicsProcessing) configure(existing, player)
+            if (existing is DynamicsProcessing) configure(existing, sessionId)
             else {
                 try {
-                    configure(existing ?: Equalizer(0, sessionId), player)
+                    configure(existing ?: Equalizer(0, sessionId), sessionId)
                 } catch (_: RuntimeException) {
                     releaseEffect()
                     // Several Android audio stacks provide DynamicsProcessing but no usable Equalizer.
@@ -33,7 +34,7 @@ internal class LocalPlaybackEqualizer(private val onUnavailable: (Boolean) -> Un
                         DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
                         true, BAND_CENTRES.size, false, 0, false, 0, false,
                     ).build()
-                    configure(DynamicsProcessing(0, sessionId, config), player)
+                    configure(DynamicsProcessing(0, sessionId, config), sessionId)
                 }
             }
         } catch (_: RuntimeException) {
@@ -43,12 +44,12 @@ internal class LocalPlaybackEqualizer(private val onUnavailable: (Boolean) -> Un
         }
     }
 
-    private fun configure(current: AudioEffect, player: MediaPlayer) {
+    private fun configure(current: AudioEffect, sessionId: Int) {
         if (effect !== current) {
             effect = current
             current.setControlStatusListener { changed, hasControl ->
                 if (effect === changed) {
-                    if (hasControl) apply(player, tone) else onUnavailable(true)
+                    if (hasControl) apply(sessionId, tone) else onUnavailable(true)
                 }
             }
         }

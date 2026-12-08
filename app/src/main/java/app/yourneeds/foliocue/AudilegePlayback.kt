@@ -22,6 +22,15 @@ internal object AudilegePlayback {
     private var chapterSearch: Job? = null
     private var retryStep: Int? = null
     private var narration: Narration? = null
+    private var streamingBuffer: StreamingBuffer? = null
+    private var fillBuffer: Job? = null
+
+    private fun releaseBuffer() {
+        fillBuffer?.cancel()
+        fillBuffer = null
+        streamingBuffer?.close()
+        streamingBuffer = null
+    }
     private var routeJob: Job? = null
     private var routeRevision = 0L
     private var switchingToPhone = false
@@ -157,6 +166,7 @@ internal object AudilegePlayback {
         routeJob?.cancel()
         freezeChapter()
         switchingToPhone = false
+        releaseBuffer()
         outputError = null
         outputId = null
         outputName = null
@@ -297,6 +307,8 @@ internal object AudilegePlayback {
         hasPlaybackProgress = false
         val key = keyOf(opened.file.absolutePath)
         val publication = opened.publication
+        fillBuffer?.cancel()
+        if (streamingBuffer?.book !== publication) releaseBuffer()
         val scan = listenMode
         job = scope.launch {
             try {
@@ -363,6 +375,7 @@ internal object AudilegePlayback {
                 playbackOrigin = progress
                 attach(opened, engine, userJump)
                 var lastUI = 0L
+                var nextFill = 0L
                 while (isActive) {
                     if (!playing) snapshotFlow { playing }.first { it }
                     val now = SystemClock.elapsedRealtime()
@@ -386,6 +399,31 @@ internal object AudilegePlayback {
                             if (!isActive) return@launch
                         }
                         if (now - lastPersist >= 10_000) checkpoint()
+                        val buffer = streamingBuffer
+                        if (buffer != null && now >= nextFill && fillBuffer?.isActive != true && !loading) {
+                            nextFill = now + 5_000
+                            val cue = engine.index
+                            val position = buffer.position
+                            val horizon = streamWindowMs(speed)
+                            fillBuffer = scope.launch {
+                                try {
+                                    val window = withContext(Dispatchers.IO) {
+                                        listeningWindow(index, cue, position, horizon, publication.spine.size) { i ->
+                                            if (i == index) marks else publication.cues(publication.spine[i])
+                                        }
+                                    }
+                                    publication.keepBufferedChapters(window)
+                                    buffer.queue(window.paths)
+                                    for ((i, cues) in window.chapters) {
+                                        if (i != index) withContext(Dispatchers.IO) {
+                                            publication.prepareNarrationLocations(i, cues)
+                                        }
+                                    }
+                                    publication.keepBufferedChapters(window)
+                                } catch (cancel: CancellationException) { throw cancel }
+                                  catch (_: Exception) { /* Current playback can consume the existing buffer. */ }
+                            }
+                        }
                     }
                     if (now - lastUI >= 250) {
                         progress = engine.progress()
@@ -420,7 +458,10 @@ internal object AudilegePlayback {
                         val stream = withContext(Dispatchers.IO) { source(path) }
                         engine.attach(stream) { source(path) }
                     }
-                    if (outputId == null) retryStreamOpen(::openStream) else openStream()
+                    if (outputId == null) {
+                        val buffer = streamingBuffer ?: StreamingBuffer(ctx, opened.publication).also { streamingBuffer = it }
+                        retryStreamOpen { engine.attach(buffer) }
+                    } else openStream()
                 } else {
                     val part = File.createTempFile("audilege-audio-", ".part", ctx.cacheDir)
                     var retained = false
@@ -784,6 +825,7 @@ internal object AudilegePlayback {
         narration?.close()
         narration = null
         val wasRouted = outputId != null || connectingOutput != null || switchingToPhone
+        releaseBuffer()
         ++routeRevision
         routeJob?.cancel()
         routeJob = null

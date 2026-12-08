@@ -141,6 +141,20 @@ internal class Publication(
     private val overlayDurations = mutableMapOf<String, Long>()
     private val pendingCues = mutableMapOf<Item, FutureTask<List<Cue>>>()
     private val silentSections = mutableSetOf<Item>()
+    private var bufferedChapters: Map<Int, List<Cue>> = emptyMap()
+    private var bufferedLocations: Map<Int, NarratedPage> = emptyMap()
+    fun keepBufferedChapters(window: ListeningWindow) {
+        synchronized(narratedChapters) {
+            bufferedLocations = window.chapters.keys.mapNotNull { i ->
+                (narratedChapters[i] ?: bufferedLocations[i])?.let { i to it }
+            }.toMap()
+        }
+        synchronized(recentCues) { bufferedChapters = window.chapters }
+    }
+    fun clearBufferedChapters() {
+        synchronized(recentCues) { bufferedChapters = emptyMap() }
+        synchronized(narratedChapters) { bufferedLocations = emptyMap() }
+    }
     private val recentCues = object : LinkedHashMap<Item, List<Cue>>(3, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Item, List<Cue>>?) = size > 2
     }
@@ -238,7 +252,10 @@ internal class Publication(
     }
 
     fun prepareNarrationLocations(chapter: Int, cues: List<Cue>) {
-        if (cues.isEmpty() || synchronized(narratedChapters) { narratedChapters.containsKey(chapter) }) return
+        if (cues.isEmpty() || synchronized(narratedChapters) {
+            bufferedLocations[chapter]?.let { narratedChapters[chapter] = it }
+            narratedChapters.containsKey(chapter)
+        }) return
         val ids = cues.mapNotNullTo(mutableSetOf()) { it.fragment }
         val item = spine[chapter]
         val page = indexedXml("locations-v1", item, item.path, narrationAnchorSignature(ids),
@@ -246,7 +263,11 @@ internal class Publication(
             val sentences = mutableMapOf<String, String>()
             NarratedPage(narrationLocations(root, ids, sentences), sentences)
         }
-        synchronized(narratedChapters) { narratedChapters[chapter] = page }
+        val keep = synchronized(recentCues) { chapter in bufferedChapters }
+        synchronized(narratedChapters) {
+            narratedChapters[chapter] = page
+            if (keep) bufferedLocations = bufferedLocations + (chapter to page)
+        }
     }
 
     fun narratedCfi(chapter: Int, anchor: String?): String? =
@@ -280,6 +301,7 @@ internal class Publication(
     fun cues(chapter: Item): List<Cue> {
         val request = synchronized(recentCues) {
             recentCues[chapter]?.let { return it }
+            if (bufferedChapters.isNotEmpty()) bufferedChapters[spine.indexOf(chapter)]?.let { return it }
             pendingCues.getOrPut(chapter) { FutureTask { readCues(chapter) } }
         }
         request.run()
