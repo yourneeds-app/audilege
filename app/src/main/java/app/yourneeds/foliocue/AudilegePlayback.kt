@@ -482,7 +482,13 @@ internal object AudilegePlayback {
                 }
                 service?.refresh(force = true)
             } catch (cancel: CancellationException) { throw cancel }
-              catch (_: Exception) { if (isActive && narration === engine) onFailure() }
+              catch (failure: Exception) {
+                  if (isActive && narration === engine) {
+                      android.util.Log.w("AudilegePlayback", "Audio preparation failed: " +
+                          failure.javaClass.simpleName + " at " + failure.stackTrace.firstOrNull())
+                      onFailure()
+                  }
+              }
         }
     }
 
