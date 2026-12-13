@@ -179,6 +179,9 @@ internal fun LibraryTile(item: ShelfItem, covers: CoverStore, list: Boolean, ena
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                     maxLines = if (list) 4 else 2, overflow = TextOverflow.Ellipsis)
+                if (item.otherFinished) Text(stringResource(if (item.category == "audio")
+                    R.string.read_now_listen else R.string.heard_now_read), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary)
                 if (item.author.isNotBlank()) Text(item.author,
                     modifier = item.authorAction?.let { if (enabled) Modifier.clickable(role = Role.Button, onClick = it) else Modifier } ?: Modifier,
                     style = MaterialTheme.typography.bodySmall,
@@ -213,7 +216,7 @@ internal fun DetailScreen(
     book: BookDetail, covers: CoverStore, prefs: SharedPreferences, busy: Boolean, problem: Int?, storageRevision: Int,
     close: () -> Unit, openCompanion: (CatalogEntry) -> Unit, browseAuthor: (String) -> Unit,
     browseSeries: (String) -> Unit, browseNarrator: (String) -> Unit, enqueue: (() -> Unit)?,
-    toggleFinished: (() -> Unit)?, open: (Mode, Boolean) -> Unit, download: () -> Unit, remove: () -> Unit,
+    toggleFinished: (() -> Unit)?, open: (Mode, Boolean, Int?) -> Unit, download: () -> Unit, remove: () -> Unit,
 ) {
     val context = LocalContext.current
     val online = book.onlineBook
@@ -224,6 +227,9 @@ internal fun DetailScreen(
     val description = remember(rawDescription) { Html.fromHtml(rawDescription, Html.FROM_HTML_MODE_COMPACT).toString().trim() }
     val offline = remember(book.localFile, storageRevision) { book.localFile.isFile }
     val key = keyOf(book.localFile.absolutePath)
+    val naturalEnd = shelfProgressPercent(prefs.getFloat("$key.shelfPercent", -1f).toDouble(),
+        prefs.getLong("$key.shelfProgressAt", 0L), prefs.contains("$key.sync.pending"), book.entry) >= 100.0
+    var chooseChapter by remember(book) { mutableStateOf(false) }
     val started = prefs.contains("$key.mode") || prefs.contains("$key.chapter")
     val sectionIndex = prefs.getInt("$key.chapter",0)
     val hasAudio = publication?.spine?.any { it.overlay.isNotBlank() } == true
@@ -272,9 +278,11 @@ internal fun DetailScreen(
                                 color = MaterialTheme.colorScheme.primary)
                             online?.detail?.pages?.takeIf { it > 0 }?.let { Text(stringResource(R.string.shelf_pages, it), style = MaterialTheme.typography.bodySmall) }
                             book.entry.narrator.ifBlank { online?.detail?.narrator.orEmpty() }.takeIf(String::isNotBlank)?.let { narrator ->
-                                Text(stringResource(R.string.shelf_narrator, narrator),
-                                    Modifier.clickable(enabled = !busy, role = Role.Button) { browseNarrator(narrator) },
-                                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                                narrator.split(';').map(String::trim).filter(String::isNotEmpty).forEach { name ->
+                                    Text(stringResource(R.string.shelf_narrator, name),
+                                        Modifier.clickable(enabled = !busy, role = Role.Button) { browseNarrator(name) },
+                                        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                             if (publication != null) Text(stringResource(if (podcast) R.string.shelf_podcasts else if (hasAudio) R.string.shelf_audio else R.string.shelf_plain), style = MaterialTheme.typography.labelMedium)
                         }
@@ -294,11 +302,38 @@ internal fun DetailScreen(
                     val label = publication.contents.firstOrNull { it.path == publication.spine[chapter].path }?.label
                     Text(label?.takeIf(String::isNotBlank) ?: stringResource(R.string.shelf_section, chapter + 1, publication.spine.size),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Button(onClick = { open(choice, online == null || book.preferLocal) }, enabled = !busy,
+                    Button(onClick = { open(choice, online == null || book.preferLocal, if (naturalEnd) 0 else null) }, enabled = !busy,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = MaterialTheme.shapes.medium) {
                         Icon(painterResource(modeIcon(choice)), null)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(modeAction(choice, started)))
+                        Text(stringResource(if (!naturalEnd) modeAction(choice, started) else when (choice) {
+                            Mode.Listen -> R.string.restart_listen
+                            Mode.Read -> R.string.restart_read
+                            Mode.Follow -> R.string.restart_follow
+                        }))
+                    }
+                    if (naturalEnd && publication.spine.size > 1) {
+                        TextButton(onClick = { chooseChapter = true }, enabled = !busy) {
+                            Text(stringResource(R.string.restart_chapter))
+                        }
+                        if (chooseChapter) AlertDialog(
+                            onDismissRequest = { chooseChapter = false },
+                            title = { Text(stringResource(R.string.restart_chapter)) },
+                            text = {
+                                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                                    items(publication.spine.size) { i ->
+                                        val name = publication.contents.firstOrNull { it.path == publication.spine[i].path }?.label
+                                        TextButton(onClick = {
+                                            chooseChapter = false
+                                            open(choice, online == null || book.preferLocal, i)
+                                        }, modifier = Modifier.fillMaxWidth()) {
+                                            Text(name?.takeIf(String::isNotBlank) ?: stringResource(R.string.shelf_section, i + 1, publication.spine.size))
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = { TextButton(onClick = { chooseChapter = false }) { Text(stringResource(R.string.close)) } })
+
                     }
                     if (hasAudio && !audioOnly) Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(Mode.Read to R.string.shelf_read, Mode.Listen to R.string.shelf_listen, Mode.Follow to R.string.shelf_follow).forEach { (item, text) ->
@@ -313,7 +348,7 @@ internal fun DetailScreen(
                         }
                     }
                     if (audioOnly && online?.detail?.readAlongBookId != null) {
-                        TextButton(onClick = { open(Mode.Follow, false) }, enabled = !busy) {
+                        TextButton(onClick = { open(Mode.Follow, false, null) }, enabled = !busy) {
                             Text(stringResource(R.string.shelf_follow))
                         }
                     }
@@ -322,9 +357,6 @@ internal fun DetailScreen(
                     Text(stringResource(R.string.queue_add))
                 }
                 if (toggleFinished != null) {
-                    val naturalEnd = (book.entry.readingPercent ?: 0.0) >= 100.0 ||
-                        (prefs.getFloat("$key.shelfPercent", 0f) >= 100f &&
-                            prefs.getLong("$key.shelfProgressAt", 0L) >= (book.entry.updated ?: 0L))
                     TextButton(onClick = toggleFinished, enabled = !busy && !naturalEnd) {
                         Text(stringResource(when {
                             naturalEnd -> R.string.shelf_finished
@@ -335,7 +367,7 @@ internal fun DetailScreen(
                 }
                 if (offline) {
                     Text(stringResource(R.string.shelf_offline_size, Formatter.formatFileSize(context, book.localFile.length())), style = MaterialTheme.typography.bodySmall)
-                    if (online != null && !book.preferLocal) OutlinedButton(onClick = { open(choice, true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    if (online != null && !book.preferLocal) OutlinedButton(onClick = { open(choice, true, if (naturalEnd) 0 else null) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.offline_open))
                     }
                     TextButton(enabled = !busy, onClick = { confirm = true }) { Text(stringResource(R.string.offline_remove)) }

@@ -51,12 +51,15 @@ internal object AirPlaySender {
     @Volatile var generation = 0L
         private set
     @Volatile private var ready = false
+    @Volatile var lastAudioAt = 0L
+        private set
     @Volatile private var receiverVolume = 25
     val volume: Int get() = receiverVolume
     val connected: Boolean get() = ready && AirPlayNative.nativeConnected()
 
     private fun nextSession(): Long = synchronized(writer) {
         ready = false
+        lastAudioAt = 0L
         ++generation
     }
 
@@ -106,10 +109,12 @@ internal object AirPlaySender {
     }
 
     fun write(stereo: ShortArray, sampleRate: Int, expectedGeneration: Long): Boolean = synchronized(writer) {
-        ready && generation == expectedGeneration && AirPlayNative.nativeWrite(stereo, sampleRate)
+        val sent = ready && generation == expectedGeneration && AirPlayNative.nativeWrite(stereo, sampleRate)
+        if (sent && stereo.isNotEmpty()) lastAudioAt = android.os.SystemClock.elapsedRealtime()
+        sent
     }
 
-    fun flush() = synchronized(writer) { if (ready) AirPlayNative.nativeFlush() }
+    fun flush() = synchronized(writer) { if (ready) { lastAudioAt = 0L; AirPlayNative.nativeFlush() } }
     fun setPlaying(playing: Boolean) = synchronized(writer) { if (ready) AirPlayNative.nativePlaying(playing) }
     fun setVolume(percent: Int) = synchronized(writer) {
         if (ready) {

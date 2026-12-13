@@ -47,7 +47,7 @@ class ShelfCompletionTest {
         val finishedAudio = audio.copy(played = true)
         val pair = listOf(ebook, finishedAudio)
         val grouped = groupedShelf(pair, ShelfStatus.All).single()
-        assertEquals("ebook", grouped.key)
+        assertEquals("audio", grouped.key)
         assertTrue(grouped.played)
         assertEquals(grouped, groupedShelf(pair, ShelfStatus.Finished).single())
         assertFalse(groupedShelf(listOf(ebook), ShelfStatus.All).single().played)
@@ -55,9 +55,27 @@ class ShelfCompletionTest {
         assertEquals(finishedAudio, groupedShelf(listOf(finishedAudio), ShelfStatus.Finished).single())
     }
 
+    @Test fun speakerFlowWaitsForPcmAndIgnoresAFullQueueWhenDetectingStalls() {
+        assertEquals(SpeakerFlow.Waiting, speakerFlow(3000, 1000, 0, 0))
+        assertEquals(SpeakerFlow.Sending, speakerFlow(5000, 1000, 4500, 0))
+        assertEquals(SpeakerFlow.Sending, speakerFlow(16000, 1000, 4500, 1200))
+        assertEquals(SpeakerFlow.Stalled, speakerFlow(16000, 1000, 4500, 0))
+    }
+
+    @Test fun numericVolumeOrderKeepsMissingVolumesLast() {
+        val volumes = listOf("", "10", "2,5", "2")
+        assertEquals(listOf("2", "2,5", "10", ""), volumes.sortedWith { a,b -> compareVolume(a,b,false) })
+        assertEquals(listOf("10", "2,5", "2", ""), volumes.sortedWith { a,b -> compareVolume(a,b,true) })
+    }
+
     @Test fun naturalFinishAndStartedStateFollowTheLinkedEditionOnly() {
         val finishedPair = listOf(ebook.copy(percent = 12.0), audio.copy(percent = 100.0))
-        assertTrue(groupedShelf(finishedPair, ShelfStatus.Started).isEmpty())
+        assertEquals("ebook", groupedShelf(finishedPair, ShelfStatus.Started).single().key)
+        assertTrue(groupedShelf(finishedPair, ShelfStatus.All).single().otherFinished)
+        val inverse = listOf(ebook.copy(percent = 100.0), audio.copy(percent = 23.0))
+        assertEquals("audio", groupedShelf(inverse, ShelfStatus.Started).single().key)
+        assertEquals(.23f, groupedShelf(inverse, ShelfStatus.All).single().progressFraction)
+        assertEquals("ebook", groupedShelf(inverse, ShelfStatus.Finished).single().key)
         assertEquals(100.0, groupedShelf(finishedPair, ShelfStatus.Finished).single().percent, 0.0)
         val startedPair = listOf(ebook, audio.copy(percent = 50.0))
         assertEquals(50.0, groupedShelf(startedPair, ShelfStatus.Started).single().percent, 0.0)

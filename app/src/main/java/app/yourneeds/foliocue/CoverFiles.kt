@@ -17,21 +17,28 @@ internal class CoverFiles(private val disk: File) {
                 return saved
             }
         }
+        // The fallback never occupies the original's cache key. Recheck the primary after 5 min.
+        val fallback = if (file != null && sources.size > 1) File(disk, file.nameWithoutExtension + "-alt.cover") else null
+        if (fallback != null && fallback.isFile && System.currentTimeMillis() - fallback.lastModified() in 0L..299_999L) {
+            runCatching { decode(fallback) }.getOrNull()?.let { return it }
+        }
         for ((index, source) in sources.withIndex()) {
             val temporary = readSource(source) ?: continue
             try {
                 val image = runCatching { decode(temporary) }.getOrNull() ?: continue
+                val target = if (index == 0) file else fallback
+                if (target != null) runCatching {
+                    if (temporary.length() > 2 * 1024 * 1024) compact(image)?.let(temporary::writeBytes)
+                    if (temporary.renameTo(target)) trimDisk()
+                }
                 if (index == 0) {
-                    if (file != null) runCatching {
-                        if (temporary.length() > 2 * 1024 * 1024) compact(image)?.let(temporary::writeBytes)
-                        if (temporary.renameTo(file)) trimDisk()
-                    }
+                    fallback?.delete()
                     onPrimary(image)
                 }
                 return image
             } finally { temporary.delete() }
         }
-        return null
+        return fallback?.takeIf(File::isFile)?.let { runCatching { decode(it) }.getOrNull() }
     }
 
     private suspend fun readSource(source: () -> InputStream?): File? {

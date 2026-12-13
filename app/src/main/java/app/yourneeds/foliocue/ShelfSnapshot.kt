@@ -109,6 +109,10 @@ internal class ShelfSnapshot(private val folder: File, private val identity: Str
 }
 
 internal suspend fun completeAccountShelf(root: URI, fetch: (URI) -> CatalogPage): CatalogPage {
+    return try { fetchShelf(root, fetch) } catch (_: ShelfExpired) { fetchShelf(root, fetch) }
+}
+
+private suspend fun fetchShelf(root: URI, fetch: (URI) -> CatalogPage): CatalogPage {
     var url = root
     val visited = mutableSetOf<URI>()
     val books = linkedMapOf<URI, CatalogEntry>()

@@ -52,7 +52,7 @@ internal data class ShelfItem(val key: String, val title: String, val author: St
     val bookId: Long? = null, val companionId: Long? = null, val authorAction: (() -> Unit)? = null,
     val seriesAction: (() -> Unit)? = null, val narrator: String = "", val percent: Double = 0.0,
     val played: Boolean = false, val narratorAction: (() -> Unit)? = null, val resume: (() -> Unit)? = null,
-    val coverKey: String = key, val shelfMode: Mode? = null, val modeAction: ((Mode) -> Unit)? = null) {
+    val coverKey: String = key, val shelfMode: Mode? = null, val modeAction: ((Mode) -> Unit)? = null, val otherFinished: Boolean = false) {
     val finished get() = played || percent >= 100.0
     val progressFraction: Float? get() =
         if (!finished && percent > 0.0) (percent / 100.0).toFloat() else null
@@ -89,7 +89,23 @@ private fun <T> ShelfFilterRows(options: List<Pair<T, Int>>, selected: T, select
             options.size == 3 -> 1
             else -> minOf(2, columns)
         }
-        Column {
+        if (perRow == 1 && options.size == 3) {
+            var expanded by remember { mutableStateOf(false) }
+            val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+            Box {
+                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(labels[index] + " ▾")
+                }
+                DropdownMenu(expanded, { expanded = false }) {
+                    options.forEachIndexed { at, option ->
+                        DropdownMenuItem(text = { Text(labels[at]) }, onClick = {
+                            expanded = false
+                            select(option.first)
+                        })
+                    }
+                }
+            }
+        } else Column {
             options.indices.chunked(perRow).forEach { row ->
                 val cellWidth = (this@BoxWithConstraints.maxWidth - gap * (row.size - 1)) / row.size
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -126,19 +142,39 @@ internal fun groupedShelf(items: List<ShelfItem>, status: ShelfStatus): List<She
     val companions = items.filter { it.category == "audio" && it.companionId in ebooks }.groupBy { it.companionId }
     return items.mapNotNull { item ->
         if (item.category == "audio" && item.companionId in ebooks) return@mapNotNull null
-        val other = if (item.category == "ebook") companions[item.bookId] else null
-        val display = if (other.isNullOrEmpty()) item else item.copy(
-            played = item.played || other.any { it.played },
-            percent = maxOf(item.percent, other.maxOf { it.percent }),
-        )
-        display.takeIf {
-            when (status) {
-                ShelfStatus.All -> true
-                ShelfStatus.Started -> it.progressFraction != null
-                ShelfStatus.Finished -> it.finished
+        val editions = if (item.category == "ebook") listOf(item) + companions[item.bookId].orEmpty() else listOf(item)
+        val active = editions.firstOrNull { it.progressFraction != null }
+        val finished = editions.firstOrNull { it.finished }
+        when (status) {
+            ShelfStatus.Started -> active
+            ShelfStatus.Finished -> finished
+            ShelfStatus.All -> when {
+                active != null && finished != null -> active.copy(otherFinished = true)
+                active != null -> active
+                finished != null -> finished
+                else -> item
             }
         }
     }
+}
+
+internal fun compareVolume(left: String, right: String, descending: Boolean): Int {
+    fun number(text: String) = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf(Double::isFinite)
+    val a = number(left)
+    val b = number(right)
+    return when {
+        a == null -> if (b == null) 0 else 1
+        b == null -> -1
+        descending -> b.compareTo(a)
+        else -> a.compareTo(b)
+    }
+}
+
+internal class ShelfPositions {
+    private val saved = object : LinkedHashMap<List<Any>, LazyGridState>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<Any>, LazyGridState>?) = size > 24
+    }
+    fun get(key: List<Any>) = saved.getOrPut(key) { LazyGridState() }
 }
 
 internal data class RecentBook(val item: ShelfItem, val mode: Mode, val chapter: String, val fraction: Float?,
@@ -238,7 +274,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
     homeQueue: List<QueueTitle>, openQueue: () -> Unit,
     showKey: String, openPodcasts: (String) -> Unit, browseSeries: (String) -> Unit, seeSeries: () -> Unit, importEpub: () -> Unit,
     facetAuthor: String, facetSeries: String, facetNarrator: String, clearFacet: () -> Unit,
-    status: ShelfStatus, setStatus: (ShelfStatus) -> Unit, onRefresh: () -> Unit) {
+    positions: ShelfPositions, allowBack: Boolean, status: ShelfStatus, setStatus: (ShelfStatus) -> Unit, onRefresh: () -> Unit) {
     val canSearch = tab == ShelfTab.Home || tab == ShelfTab.Library
     var search by rememberSaveable(tab) { mutableStateOf(false) }
     var focusSearch by remember(tab) { mutableStateOf(false) }
@@ -253,7 +289,13 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
     }
     var sortMenu by remember { mutableStateOf(false) }
     val series = remember(items) { shelfSeries(items) }
-    val grid = rememberLazyGridState()
+    val scopeKey = listOf(tab, query, sort, category, showKey, facetAuthor, facetSeries, facetNarrator, status, list)
+    val grid = remember(positions, scopeKey) { positions.get(scopeKey) }
+    androidx.activity.compose.BackHandler(enabled = allowBack && !busy && (search || query.isNotEmpty())) {
+        keyboard?.hide()
+        search = false
+        setQuery("")
+    }
     val shows = remember(items) {
         items.filter { it.category == "podcast" }.sortedByDescending { it.added }
             .distinctBy { it.showKey }.sortedBy { it.showTitle.lowercase() }
@@ -263,12 +305,12 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
     val podcastView = canFilter && category == "podcast"
     val seriesView = canFilter && category == "series"
     val choices = if (podcastView) listOf(R.string.sort_new, R.string.sort_old, R.string.sort_az, R.string.sort_za, R.string.podcast_sort_show)
-        else listOf(R.string.sort_new, R.string.sort_old, R.string.sort_az, R.string.sort_za, R.string.shelf_by_author, R.string.shelf_by_series)
+        else listOf(R.string.sort_new, R.string.sort_old, R.string.sort_az, R.string.sort_za, R.string.shelf_by_author) +
+            if (facetSeries.isNotBlank()) listOf(R.string.band_up, R.string.band_down) else listOf(R.string.shelf_by_series)
     val filtering = query.isNotBlank() || (canFilter && category.isNotEmpty()) ||
         (tab == ShelfTab.Library && status != ShelfStatus.All) ||
         facetAuthor.isNotBlank() || facetSeries.isNotBlank() || facetNarrator.isNotBlank()
     val show = shows.firstOrNull { showKey.isNotEmpty() && it.showKey == showKey }
-    LaunchedEffect(tab, query, sort, category, showKey, facetAuthor, facetSeries, facetNarrator, status) { grid.scrollToItem(0) }
     val visible = remember(items, query, sort, category, tab, showKey, home, facetAuthor, facetSeries, facetNarrator, status) {
         val term = query.trim()
         val filtered = items.filter { (!canFilter || it.matchesCategory(category)) &&
@@ -276,7 +318,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
             (!home || it.category != "podcast") &&
             matchesShelfAuthor(it.author, facetAuthor) &&
             (facetSeries.isEmpty() || it.series.equals(facetSeries, true)) &&
-            (facetNarrator.isEmpty() || it.narrator.equals(facetNarrator, true)) &&
+            (facetNarrator.isEmpty() || it.narrator.split(';').any { name -> name.trim().equals(facetNarrator, true) }) &&
             (it.title.contains(term, true) || it.author.contains(term, true) || it.showTitle.contains(term, true) ||
                 it.narrator.contains(term, true) || it.series.contains(term, true)) }
         val alphabet = compareBy<ShelfItem, String>(String.CASE_INSENSITIVE_ORDER) { it.title }
@@ -288,13 +330,14 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
             4 -> compareBy<ShelfItem> { (if (it.category == "podcast") it.showTitle.ifBlank { it.author } else it.author).isBlank() }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { if (it.category == "podcast") it.showTitle.ifBlank { it.author } else it.author }
                 .then(compareByDescending { if (it.category == "podcast") it.added else null }).then(alphabet)
-            5 -> compareBy<ShelfItem> { it.series.isBlank() }
+            5, 6 -> if (facetSeries.isNotBlank()) Comparator<ShelfItem> { left, right ->
+                compareVolume(left.volume, right.volume, sort == 6)
+            }.then(alphabet) else compareBy<ShelfItem> { it.series.isBlank() }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.series }
                 .thenBy { it.volume.replace(',', '.').toDoubleOrNull() ?: Double.MAX_VALUE }.then(alphabet)
             else -> alphabet
         }
-        grouped.sortedWith(if (facetSeries.isBlank()) ordering else
-            compareBy<ShelfItem> { it.volume.replace(',', '.').toDoubleOrNull() ?: Double.MAX_VALUE }.then(ordering))
+        grouped.sortedWith(ordering)
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding()) {
         FolioBar(stringResource(if (tab == ShelfTab.Discover) R.string.shelf_categories else tab.label), openMenu, brand = tab == ShelfTab.Home) {

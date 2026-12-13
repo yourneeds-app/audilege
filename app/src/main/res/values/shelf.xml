@@ -76,4 +76,16 @@
     <string name="queue_up">Move up</string>
     <string name="queue_down">Move down</string>
     <string name="queue_last">Move to end</string>
+    <string name="band_up">Volume ascending</string>
+    <string name="band_down">Volume descending</string>
+    <string name="restart_listen">Listen again</string>
+    <string name="restart_read">Read again</string>
+    <string name="restart_follow">Read along again</string>
+    <string name="restart_chapter">Choose chapter</string>
+    <string name="read_now_listen">Read · Listening</string>
+    <string name="heard_now_read">Listened · Reading</string>
+    <string name="offline_shelf">Offline · Saved titles available</string>
+    <string name="speaker_wait">Connected · Waiting for audio</string>
+    <string name="speaker_stall">Audio transmission stalled</string>
+    <string name="speaker_sending">Sending audio</string>
 </resources>

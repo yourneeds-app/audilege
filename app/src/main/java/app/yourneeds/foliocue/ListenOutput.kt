@@ -47,15 +47,42 @@ internal fun ListenOutputButton() {
     if (opened) ListenOutputChooser { opened = false }
 }
 
+internal enum class SpeakerFlow { Waiting, Sending, Stalled }
+internal fun speakerFlow(now: Long, started: Long, sent: Long, queued: Long): SpeakerFlow = when {
+    queued > 0L || (sent >= started && sent > 0L && now - sent < 8000L) -> SpeakerFlow.Sending
+    now - maxOf(started, sent) >= 8000L -> SpeakerFlow.Stalled
+    else -> SpeakerFlow.Waiting
+}
+
 @Composable
 internal fun ListenOutputStatus() {
     val player = AudilegePlayback
+    val id = player.outputId
+    val playing = player.playing
+    val flow by produceState<SpeakerFlow?>(null, id, playing) {
+        value = null
+        if (id == null || !playing) return@produceState
+        val started = android.os.SystemClock.elapsedRealtime()
+        while (true) {
+            value = speakerFlow(android.os.SystemClock.elapsedRealtime(), started, AirPlaySender.lastAudioAt, AirPlaySender.bufferedMillis())
+            delay(1000)
+        }
+    }
     val message = player.outputError?.let { stringResource(it) }
         ?: player.connectingOutput?.let { stringResource(R.string.route_connecting, it) }
         ?: player.outputName?.let { stringResource(R.string.route_airplay_device, it) }
-    if (message != null) Text(message, style = MaterialTheme.typography.labelMedium,
+    val status = when (flow) {
+        SpeakerFlow.Waiting -> R.string.speaker_wait
+        SpeakerFlow.Sending -> R.string.speaker_sending
+        SpeakerFlow.Stalled -> R.string.speaker_stall
+        null -> null
+    }
+    if (message != null) Text(if (status != null && id != null) message + " · " + stringResource(status) else message, style = MaterialTheme.typography.labelMedium,
         color = if (player.outputError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (id != null && flow == SpeakerFlow.Stalled) TextButton(onClick = player::reconnectSpeaker) {
+        Text(stringResource(R.string.retry))
+    }
 }
 
 @Composable

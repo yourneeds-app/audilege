@@ -10,6 +10,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val PAGE_SIZE = 60
+private const val CATALOG_PAGE_SIZE = 600
+internal class ShelfExpired : java.io.IOException()
 private val excludedContinueStatuses = setOf("unread", "read", "finished", "skimmed", "abandoned")
 internal class OrbitHttp(val status: Int) : Exception("Server HTTP $status")
 
@@ -146,9 +148,11 @@ internal class OrbitCatalog(
     }
 
     override fun page(url: URI): CatalogPage = withSession { token ->
-        val index = url.query?.removePrefix("page=")?.toIntOrNull() ?: 0
+        val index = url.query?.substringBefore('&')?.removePrefix("page=")?.toIntOrNull() ?: 0
+        val snapshot = url.query?.substringAfter("&snapshot=", "").orEmpty()
         require(index >= 0)
-        val body = JSONObject().put("pagination", JSONObject().put("page", index).put("size", PAGE_SIZE))
+        val body = JSONObject().put("pagination", JSONObject().put("page", index).put("size", CATALOG_PAGE_SIZE))
+            .put("snapshot", snapshot)
             .put("collapseSeries", false).put("collapseLinked", false)
             .put("sort", JSONArray().put(JSONObject().put("field", "title").put("dir", "asc")))
         val response = json(profile.catalog, body, token)
@@ -163,8 +167,12 @@ internal class OrbitCatalog(
             val primary = files?.objects()?.firstOrNull { it.optString("role") == "primary" }?.optLong("id")?.takeIf { it > 0 }
             catalogEntry(book, edition, primary, book.optDouble("readingProgress", Double.NaN).takeIf { it in 0.0..100.0 })
         }
-        val hasMore = items.length() > 0 && (index + 1L) * PAGE_SIZE < response.optLong("total", 0L)
-        CatalogPage(entries, if (hasMore) URI("${profile.catalog}?page=${index + 1}") else null,available)
+        val tokenId = response.optString("snapshot").takeIf { it.matches(Regex("[a-f0-9]{32}")) }.orEmpty()
+        if (snapshot.isNotEmpty() && tokenId != snapshot) throw ShelfExpired()
+        val suffix = if (tokenId.isEmpty()) "" else "&snapshot=$tokenId"
+        val pageSize = response.optInt("size", CATALOG_PAGE_SIZE).takeIf { it > 0 } ?: CATALOG_PAGE_SIZE
+        val hasMore = items.length() > 0 && (index + 1L) * pageSize < response.optLong("total", 0L)
+        CatalogPage(entries, if (hasMore) URI("${profile.catalog}?page=${index + 1}$suffix") else null,available)
     }
 
     fun continueReading(): List<CatalogEntry> {

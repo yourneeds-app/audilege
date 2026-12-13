@@ -45,6 +45,10 @@ class CoverFilesTest {
             { it.readBytes() }, onPrimary = { primaryHits++ }) { it })
         assertEquals(0, primaryHits)
         assertEquals(2, attempts)
+        assertArrayEquals(fallback, files.load(key, listOf(temporarilyOffline, { null }), { it.readBytes() }) { it })
+        assertEquals(2, attempts)
+        folder.root.listFiles()!!.single { it.name.endsWith("-alt.cover") }.setLastModified(System.currentTimeMillis() - 301000L)
+        assertArrayEquals(png, files.load(key, listOf({ png.inputStream() }, { null }), { it.readBytes() }) { it })
         assertArrayEquals(png, CoverFiles(folder.root).load(key, listOf({ png.inputStream() }), { it.readBytes() }) { it })
     }
 }

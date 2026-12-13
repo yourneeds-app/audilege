@@ -64,7 +64,7 @@ internal fun BookReader(
     activity: MainActivity, file: File, book: Publication, initialMode: Mode?,
     accent: Accent, online: OnlineBook?, serverProgress: JSONObject?,
     covers: CoverStore, ownerScope: kotlinx.coroutines.CoroutineScope, resumeSession: Boolean = false,
-    openReadAlong: (() -> Unit)? = null, openMeasurement: ReaderMeasurement? = null, onFinishedReading: () -> Unit,
+    openReadAlong: (() -> Unit)? = null, openMeasurement: ReaderMeasurement? = null, startChapter: Int? = null, onFinishedReading: () -> Unit,
     backLabel: Int = R.string.back, close: (Mode, ShelfTab?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -94,6 +94,7 @@ internal fun BookReader(
             canRestoreLocalAudio(selected, stored("passage"), stored("audioServer") ?: previousBaseline)
     }
     val initialPlace = remember {
+        if (startChapter != null) return@remember ReadingPlace(startChapter.coerceIn(book.spine.indices), null, null)
         if (AudilegePlayback.activeBook?.file == file && (resumeSession ||
                 AudilegePlayback.outputId != null || AudilegePlayback.connectingOutput != null)) {
             return@remember ReadingPlace(AudilegePlayback.chapter, null, AudilegePlayback.anchor)
@@ -164,7 +165,7 @@ internal fun BookReader(
     var view by remember { mutableStateOf<ReaderPage?>(null) }
     var pages by remember(displayed) { mutableStateOf(0 to 1) }
     val audioError = attached && playback.failed
-    var chosenAudioStart by remember { mutableStateOf<Location?>(null) }
+    var chosenAudioStart by remember { mutableStateOf(startChapter?.let { Location(it.coerceIn(book.spine.indices), elapsedMs = 0) }) }
     var listenJump by remember(book, mode) { mutableStateOf<ListenJump?>(null) }
     var audioRetry by remember { mutableIntStateOf(0) }
     var readingInteraction by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
@@ -497,7 +498,7 @@ internal fun BookReader(
         playback.setListenEligible(mode == Mode.Listen)
         if (!leavingSpeaker && initialMode != null && mode != Mode.Read) activity.lifecycle.withResumed {
             val active = playback.activeBook?.file == file
-            if (!active) startAudio()
+            if (!active || chosenAudioStart != null) startAudio()
             else if (!resumeSession && !playback.playing) {
                 val saved = savedPlace()
                 if (saved?.chapter == playback.chapter && saved.anchor != null && saved.anchor == playback.anchor &&

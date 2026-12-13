@@ -1,5 +1,7 @@
 # Audilege
 
+Version 0.4.73 lets you restart a finished book or choose a chapter, sort a series in either direction and return from a search or series to the previous shelf. If a server title fails to open, retry the same title or use an available offline copy. With Server 0.4.44, catalog pages share a consistent snapshot.
+
 Audilege is an Android reader and audiobook player for [Audilege Server](https://github.com/yourneeds-app/audilege-server), its only officially supported server. Stream books from your server, read along with synchronized text highlighting, and resume from the same passage on another device.
 
 [Download the latest Android release](https://github.com/yourneeds-app/audilege/releases/latest)

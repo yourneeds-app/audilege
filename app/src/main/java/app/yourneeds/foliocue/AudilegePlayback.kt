@@ -150,7 +150,12 @@ internal object AudilegePlayback {
         service?.refresh(force = true)
     }
 
-    fun selectOutput(speaker: AirPlaySpeaker?) {
+    private var selectedSpeaker: AirPlaySpeaker? = null
+    fun reconnectSpeaker() {
+        selectedSpeaker?.takeIf { it.id == outputId }?.let { routeTo(it, true) }
+    }
+    fun selectOutput(speaker: AirPlaySpeaker?) = routeTo(speaker, false)
+    private fun routeTo(speaker: AirPlaySpeaker?, reconnect: Boolean) {
         if (speaker == null) {
             outputError = null
             if (outputId != null || connectingOutput != null) {
@@ -160,7 +165,8 @@ internal object AudilegePlayback {
             return
         }
         val ctx = context ?: return
-        if (!listenEligible || outputId == speaker.id) return
+        if (!listenEligible || (!reconnect && outputId == speaker.id)) return
+        selectedSpeaker = speaker
         recordPosition(AudioCheckpoint.Output)
         val revision = ++routeRevision
         routeJob?.cancel()
