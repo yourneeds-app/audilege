@@ -63,7 +63,7 @@ private sealed interface SectionAudio {
 internal fun BookReader(
     activity: MainActivity, file: File, book: Publication, initialMode: Mode?,
     accent: Accent, online: OnlineBook?, serverProgress: JSONObject?,
-    covers: CoverStore, ownerScope: kotlinx.coroutines.CoroutineScope, resumeSession: Boolean = false,
+    covers: CoverStore, ownerScope: kotlinx.coroutines.CoroutineScope, resumeSession: Boolean = false, pauseOnOpen: Boolean = false,
     openReadAlong: (() -> Unit)? = null, openMeasurement: ReaderMeasurement? = null, startChapter: Int? = null, onFinishedReading: () -> Unit,
     backLabel: Int = R.string.back, close: (Mode, ShelfTab?) -> Unit,
 ) {
@@ -91,7 +91,7 @@ internal fun BookReader(
     fun canUseCheckpoint(selected: JSONObject): Boolean {
         val chapter = selected.optInt("mediaOverlaySectionIndex", -1)
         return prefs.contains("$bookKey.elapsed.$chapter") &&
-            canRestoreLocalAudio(selected, stored("passage"), stored("audioServer") ?: previousBaseline)
+            canRestoreLocalAudio(selected, stored("passage"), stored("audioServer") ?: previousBaseline, prefs.getInt("$bookKey.elapsed.$chapter", -1))
     }
     val initialPlace = remember {
         if (startChapter != null) return@remember ReadingPlace(startChapter.coerceIn(book.spine.indices), null, null)
@@ -215,12 +215,12 @@ internal fun BookReader(
     }
 
     fun stagePlayback() {
-        if (playback.failed || playback.loading) return
-        if (!playback.hasPlaybackProgress) return
-        if (playback.activeBook?.file == file) stage(playback.progressCandidate())
+        // Keep the passage, precise chapter time and outgoing update on the same clock sample.
+        playback.savePosition(file)
+        if (sync != null) syncState = sync.state
     }
 
-    fun startAudio() {
+    fun startAudio(playWhenReady: Boolean = true) {
         val chosen = chosenAudioStart
         chosenAudioStart = null
         if (chosen != null) {
@@ -233,7 +233,7 @@ internal fun BookReader(
         val index = saved?.chapter ?: prefs.getInt("$bookKey.chapter", 0).coerceIn(book.spine.indices)
         val useLocal = selected == null || (saved?.anchor != null && canUseCheckpoint(selected))
         val seconds = if (useLocal) null else selected?.optDouble("positionSeconds")?.takeIf(Double::isFinite)
-        playback.start(context, openedAudio.copy(mode = mode), index, saved?.anchor, useLocal, sync, saved?.cfi, seconds)
+        playback.start(context, openedAudio.copy(mode = mode), index, saved?.anchor, useLocal, sync, saved?.cfi, seconds, playWhenReady = playWhenReady)
     }
 
     fun go(index: Int, anchor: String? = null, continuePlaying: Boolean = false) {
@@ -498,13 +498,18 @@ internal fun BookReader(
         playback.setListenEligible(mode == Mode.Listen)
         if (!leavingSpeaker && initialMode != null && mode != Mode.Read) activity.lifecycle.withResumed {
             val active = playback.activeBook?.file == file
-            if (!active || chosenAudioStart != null) startAudio()
-            else if (!resumeSession && !playback.playing) {
+            // The mini-player only reveals an existing session. It cannot restart a finished book
+            // if the session disappears while Android is resuming or rebuilding the activity.
+            if (resumeSession || playback.completion?.file == file) return@withResumed
+            val preview = pauseOnOpen && mode == Mode.Listen
+            if (!active || chosenAudioStart != null) startAudio(playWhenReady = !preview)
+            else if (!playback.playing) {
                 val saved = savedPlace()
-                if (saved?.chapter == playback.chapter && saved.anchor != null && saved.anchor == playback.anchor &&
-                    savedPosition()?.let(::canUseCheckpoint) == true)
-                    playback.resume()
-                else startAudio()
+                // A live paused session already has the exact clock, including within a single long clip.
+                val samePosition = saved?.chapter == playback.chapter && saved.anchor != null &&
+                    saved.anchor == playback.anchor && savedPosition()?.let(::canUseCheckpoint) == true
+                if (!samePosition || playback.failed) startAudio(playWhenReady = !preview)
+                else if (!preview) playback.resume()
             }
         }
         if (mode == Mode.Read && playback.activeBook?.file == file) playback.pause()
@@ -789,10 +794,16 @@ internal fun BookReader(
                     (location.index - 1 downTo 0).any(book::mayHaveNarration) else displayed.index > 0
                 val canGoForward = if (mode == Mode.Listen && attached) playback.canChapterBy(1) else if (mode == Mode.Listen)
                     (location.index + 1 until book.spine.size).any(book::mayHaveNarration) else displayed.index < book.spine.lastIndex
+                val previewDuration = readyAudio?.takeIf { it.index == location.index }?.durationMs ?: 0
+                val previewPosition = if (!attached && mode == Mode.Listen && previewDuration > 0 &&
+                    chosenAudioStart == null && location.index == prefs.getInt("$bookKey.chapter", 0)) {
+                    val elapsed = prefs.getInt("$bookKey.elapsed.${location.index}", 0)
+                    elapsed.coerceIn(0, previewDuration)
+                } else 0
                 ReaderDock(
                     mode, displayed.index, canGoBack || (pageMode && pages.first > 0),
                     canGoForward || mode == Mode.Read, playback.progress.takeIf { attached },
-                    readyAudio?.takeIf { it.index == location.index }?.durationMs ?: 0, speed, playing,
+                    previewDuration, speed, playing,
                     (attached && playback.loading) || lookupInProgress,
                     playing || (attached && (playback.progress != null || audioError)) || chapterCues.isNotEmpty(),
                     onPrevious = {
@@ -812,6 +823,7 @@ internal fun BookReader(
                     audioAfterChapterMs = if (mode == Mode.Listen && book.spine.size > 1)
                         book.narrationAfter(if (attached) playback.chapter else location.index) else null,
                     onUndoJump = if (mode == Mode.Listen && attached && playback.canUndoJump) playback::undoJump else null,
+                    previewPositionMs = previewPosition,
                     onSpeed = { dialog = R.string.speed },
                     onRepeat = if (mode == Mode.Follow && chapterCues.isNotEmpty()) ::repeatSentence else null,
                     onPlay = {

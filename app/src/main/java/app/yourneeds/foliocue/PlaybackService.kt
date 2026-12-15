@@ -312,12 +312,14 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         if (Build.VERSION.SDK_INT >= 30) AudilegeSystemRoutes.detach()
-        player.service = null
+        val ownedSession = player.service === this
+        if (ownedSession) player.service = null
         scope.cancel()
         session.release()
         unregisterReceiver(noisy)
         // Release audio if Android or the user terminates the service without an explicit stop command.
-        if (player.activeBook != null && !player.startPending) player.stop()
+        // stopSelf is asynchronous. A new paused preview may already be visible by now.
+        if (ownedSession && foreground && player.activeBook != null && !player.startPending) player.stop()
         super.onDestroy()
     }
 

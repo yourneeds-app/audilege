@@ -132,6 +132,12 @@ internal class StreamingBuffer(context: Context, val book: Publication) {
         player.pause()
     }
 
+    fun reset() {
+        detach()
+        player.stop()
+        player.clearMediaItems()
+    }
+
     fun close() {
         closed = true
         detach()

@@ -12,13 +12,18 @@ private fun JSONObject.matchesMarker(other: JSONObject?): Boolean =
         optInt("mediaOverlaySectionIndex", -1) == other.optInt("mediaOverlaySectionIndex", -1)
 
 /** The server can advance within the same SMIL fragment, while this phone can also have listened offline. */
-internal fun canRestoreLocalAudio(selected: JSONObject, local: JSONObject?, previousServer: JSONObject?): Boolean {
+internal fun canRestoreLocalAudio(selected: JSONObject, local: JSONObject?, previousServer: JSONObject?,
+                                  elapsedMs: Int? = null): Boolean {
     if (local == null || local.optString("source") != "narration" || !selected.matchesMarker(local)) return false
     val seconds = selected.number("positionSeconds")
     val percent = selected.audioPercent()
+    // A long cue can cover an entire chapter. Even an identical previous server marker
+    // cannot validate a missing, reset or stale local playback clock within that cue.
+    if (seconds != null && seconds != local.number("positionSeconds")) return false
+    if (elapsedMs != null && elapsedMs <= 0 && (seconds ?: 0.0) > 0) return false
+    if (selected.optBoolean("explicitSeek") && seconds == 0.0) return false
     val previousMarker = selected.matchesMarker(previousServer)
     if (previousMarker && seconds == previousServer?.number("positionSeconds") && percent == previousServer?.audioPercent()) return true
-    if (seconds != null && seconds != local.number("positionSeconds")) return false
     val localPercent = local.audioPercent()
     return !previousMarker || percent == null || localPercent == null || percent == previousServer?.audioPercent() ||
         abs(percent - localPercent) < 0.01

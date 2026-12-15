@@ -87,6 +87,9 @@ internal object AudilegePlayback {
     private var lastPersist = 0L
     private var lastCheckpointMs = -1
     private var lastCheckpointFinished = false
+    private var awaitingPlay = false
+    private var explicitSeek = false
+    private var sleepJob: Job? = null
     private var finishedTitle = false
     private var lastProgressSync = 0L
     private var playbackOrigin: TrackProgress? = null
@@ -206,7 +209,7 @@ internal object AudilegePlayback {
 
     private fun freezeChapter() {
         val current = narration
-        if (current != null) {
+        if (current != null && !failed) {
             heldAnchor = current.anchor
             heldFraction = current.fraction
             progress = current.progress()
@@ -251,7 +254,7 @@ internal object AudilegePlayback {
     }
 
     fun start(context: Context, book: OpenBook, index: Int, anchor: String?, resumeSaved: Boolean, bridge: ReadingSync?,
-        cfi: String? = null, serverSeconds: Double? = null, elapsedMs: Int? = null) {
+        cfi: String? = null, serverSeconds: Double? = null, elapsedMs: Int? = null, playWhenReady: Boolean = true) {
         if (index !in book.publication.spine.indices) return
         this.context = context.applicationContext
         if (listeningStats == null) listeningStats = ListeningStats(context.applicationContext)
@@ -262,9 +265,15 @@ internal object AudilegePlayback {
         }
         sync = bridge
         setListenEligible(book.mode == Mode.Listen)
-        activeBook = book.copy(mode = Mode.Listen, resumeSession = true)
+        activeBook = book.copy(mode = Mode.Listen, resumeSession = true, startChapter = null)
         journal = prefs?.let { PlaybackJournal(it, book.file, book.online) }
         speed = journal?.rate ?: 1f
+        if (!playWhenReady) {
+            playing = false
+            abandonFocus()
+            openChapter(index, anchor, resumeSaved, cfi, elapsedOverride = elapsedMs, serverSeconds = serverSeconds)
+            return
+        }
         val focusGranted = requestFocus()
         if (!focusGranted || !requestService()) {
             freezeChapter()
@@ -299,11 +308,13 @@ internal object AudilegePlayback {
             replayUntilMs = 0
         }
         sampleClock(-1, 0)
-        if (elapsedOverride == null) progress = null
+        if (elapsedOverride == null || chapter != index) progress = null
         failureMessage = null
         noNarration = false
         loading = true
         chapter = index
+        awaitingPlay = false
+        explicitSeek = userJump
         if (connectingOutput != null || switchingToPhone) return
         val remoteGeneration = outputId?.let { AirPlaySender.generation }
         if (remoteGeneration != null) AirPlaySender.metadata(opened.publication.title, opened.publication.author)
@@ -340,7 +351,6 @@ internal object AudilegePlayback {
                     pause()
                     return@launch
                 }
-                prefs?.edit()?.putInt("$key.chapter", index)?.apply()
                 val resolvedAnchor = anchor ?: cfi?.let { withContext(Dispatchers.IO) { publication.narrationAnchor(index,it,marks) } }
                 val marked = resolvedAnchor?.let { target -> marks.indexOfFirst { it.fragment == target }.takeIf { it >= 0 } }
                 val saved = prefs?.getInt("$key.cue.$index", 0) ?: 0
@@ -379,17 +389,21 @@ internal object AudilegePlayback {
                 }
                 progress = engine.progress()
                 playbackOrigin = progress
+                // Browsing a saved position must not start a service, take audio focus or fill the
+                // network buffer. Keep the clock available for scrubbing until Play is pressed.
+                if (!playing && !userJump) {
+                    awaitingPlay = true
+                    loading = false
+                    snapshotFlow { playing }.first { it }
+                    awaitingPlay = false
+                }
                 attach(opened, engine, userJump)
                 var lastUI = 0L
                 var nextFill = 0L
                 while (isActive) {
                     if (!playing) snapshotFlow { playing }.first { it }
                     val now = SystemClock.elapsedRealtime()
-                    if (sleepUntil != 0L && now >= sleepUntil) {
-                        recordPosition(AudioCheckpoint.Timer)
-                        sleep(0)
-                        pause()
-                    }
+                    if (sleepUntil != 0L && now >= sleepUntil) expireTimer()
                     if (playing && !loading && !failed && !engine.finished) {
                         if (engine.tick()) attach(opened, engine)
                         if (engine.finished) {
@@ -400,7 +414,7 @@ internal object AudilegePlayback {
                                 recordPosition(AudioCheckpoint.Timer)
                                 sleep(0)
                                 val hasMoreNarration = (chapter + 1 until publication.spine.size).any(publication::mayHaveNarration)
-                                if (hasMoreNarration) pause() else finishBook(advanceQueue = false)
+                                if (hasMoreNarration) pause() else finishBook()
                             } else stepChapter(1, completed = true)
                             if (!isActive) return@launch
                         }
@@ -431,7 +445,7 @@ internal object AudilegePlayback {
                             }
                         }
                     }
-                    if (now - lastUI >= 250) {
+                    if (isActive && !failed && now - lastUI >= 250) {
                         progress = engine.progress()
                         if (playing && !loading && !failed && progress != playbackOrigin) hasPlaybackProgress = true
                         sampleListeningStats(now)
@@ -466,7 +480,13 @@ internal object AudilegePlayback {
                     }
                     if (outputId == null) {
                         val buffer = streamingBuffer ?: StreamingBuffer(ctx, opened.publication).also { streamingBuffer = it }
-                        retryStreamOpen { engine.attach(buffer) }
+                        retryStreamOpen {
+                            // Bound initial preparation only. A playing book keeps its tunnel buffer.
+                            if (withTimeoutOrNull(20_000L) { engine.attach(buffer); true } != true) {
+                                buffer.reset()
+                                throw java.io.IOException("Stream preparation timed out")
+                            }
+                        }
                     } else openStream()
                 } else {
                     val part = File.createTempFile("audilege-audio-", ".part", ctx.cacheDir)
@@ -507,6 +527,7 @@ internal object AudilegePlayback {
     }
 
     private fun chapterFailure(message: Int = R.string.audio_error) {
+        fillBuffer?.cancel()
         failureMessage = message
         noNarration = false
         loading = false
@@ -533,7 +554,7 @@ internal object AudilegePlayback {
     fun resume() {
         val opened = activeBook ?: return
         if (playing) return
-        queueAdvance?.cancel()
+        if (sleepUntil != 0L && SystemClock.elapsedRealtime() >= sleepUntil) sleep(0)
         if (!requestFocus()) { failureMessage = R.string.audio_focus_unavailable; return }
         if (!requestService()) { chapterFailure(R.string.playback_service_unavailable); return }
         playing = true
@@ -550,12 +571,12 @@ internal object AudilegePlayback {
             stepChapter(step, completed = narration?.finished == true)
         } else if (narration?.finished == true && canChapterBy(1)) {
             stepChapter(1, completed = true)
-        } else if (failed || (narration == null && !loading) || narration?.finished == true) {
+        } else if (failed || job?.isActive != true || (narration == null && !loading) || narration?.finished == true) {
             val completed = narration?.finished == true
             val engine = narration
-            if (failed && engine == null && requestedChapter != null) reopenRequested()
-            else if (failed && engine != null && !completed)
-                openChapter(chapter, engine.anchor, false, elapsedOverride = progress?.elapsedMs)
+            if (engine == null && requestedChapter != null) reopenRequested()
+            else if (engine != null && !completed)
+                openChapter(chapter, engine.anchor, false, elapsedOverride = progress?.elapsedMs, userJump = explicitSeek)
             else openChapter(chapter, null, !completed)
         } else narration?.let { engine ->
             if (rewindOnPlay) {
@@ -585,7 +606,7 @@ internal object AudilegePlayback {
         }
         playing = false
         runCatching { narration?.setPlaying(false, speed) }
-        runCatching { narration?.progress() }.getOrNull()?.let { progress = it }
+        if (!failed && !loading) runCatching { narration?.progress() }.getOrNull()?.let { progress = it }
         if (releaseFocus) abandonFocus()
         checkpoint(syncNow = true)
         requestStatisticsSync(force = true)
@@ -636,7 +657,8 @@ internal object AudilegePlayback {
         sampleListeningStats(SystemClock.elapsedRealtime())
         listeningMeter.reset()
         hasPlaybackProgress = true
-        if (engine.seek(elapsedMs)) attach(opened, engine, userJump = true)
+        explicitSeek = true
+        if (engine.seek(elapsedMs) && !awaitingPlay) attach(opened, engine, userJump = true)
         progress = engine.progress()
         checkpoint(syncNow = !playing)
         service?.refresh(force = true)
@@ -698,8 +720,7 @@ internal object AudilegePlayback {
         }
     }
 
-    private var queueAdvance: Job? = null
-    data class Completion(val file: File, val next: OpenBook?)
+    data class Completion(val file: File, val queueId: Long?)
     var completion: Completion? by mutableStateOf(null)
         private set
 
@@ -707,69 +728,49 @@ internal object AudilegePlayback {
         if (completion === event) completion = null
     }
 
-    private fun finishBook(advanceQueue: Boolean = true) {
+    private fun finishBook() {
         val finished = activeBook ?: return
-        val online = finished.online
-        val ctx = context
-        val storage = prefs
+        val online = finished.online?.takeIf { it.catalog.supportsSharedQueue }
         finishedTitle = true
         lastCheckpointMs = -1
         pause()
-        fun closeFinishedBook() {
-            stop(savePosition = false)
-            completion = Completion(finished.file, null)
+        stop(savePosition = false)
+        completion = Completion(finished.file, online?.detail?.id)
+        // The queue is a reading list. Never open another title as a side effect of finishing one.
+        if (online != null) scope.launch(Dispatchers.IO) {
+            try { online.catalog.queue("queue", online.detail.id, remove = true) }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { /* An offline queue must not hold the player open. */ }
         }
-        if (!advanceQueue || !listenMode || online == null || !online.catalog.supportsSharedQueue || ctx == null || storage == null) {
-            closeFinishedBook()
-            return
-        }
-        queueAdvance?.cancel()
-        queueAdvance = scope.launch {
-            try {
-                val next = withContext(Dispatchers.IO) {
-                    val queued = online.catalog.queue("queue",online.detail.id,remove = true).firstOrNull() ?: return@withContext null
-                    val entry = online.catalog.companionEntry(queued.id) ?: return@withContext null
-                    if (entry.category == "ebook") return@withContext null
-                    val detail = online.catalog.details(entry.url)
-                    val connection = OnlineBook(online.catalog, detail)
-                    val file = File(finished.file.parentFile, keyOf("${entry.url}#${detail.fileId}") + ".epub")
-                    OpenBook(file,online.catalog.publication(detail,entry.title,file),Mode.Listen,connection,connection.progress())
-                }
-                if (activeBook !== finished || playing || !finishedTitle) return@launch
-                if (!listenMode) {
-                    stop(savePosition = false)
-                    return@launch
-                }
-                if (next == null) {
-                    closeFinishedBook()
-                    return@launch
-                }
-                val nextOnline = requireNotNull(next.online)
-                val bridge = ReadingSync.open(nextOnline,next.serverProgress,storage,keyOf(next.file.absolutePath))
-                val progress = bridge.resume ?: next.serverProgress
-                val position = progress?.place(next.publication, Mode.Listen)
-                queueAdvance = null
-                start(ctx,next,position?.chapter ?: 0,position?.anchor,false,bridge,position?.cfi,
-                    progress?.optDouble("positionSeconds")?.takeIf(Double::isFinite))
-                completion = Completion(finished.file, activeBook)
-            } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) {
-                if (activeBook === finished && !playing && finishedTitle) closeFinishedBook()
-            }
-        }
+    }
+
+    private fun expireTimer() {
+        sleep(0)
+        if (playing) {
+            recordPosition(AudioCheckpoint.Timer)
+            pause()
+        } else resumeAfterFocus = false
     }
 
     fun sleep(minutes: Int) {
+        sleepJob?.cancel()
+        sleepJob = null
         sleepEndChapter = minutes < 0
         sleepUntil = if (minutes > 0) SystemClock.elapsedRealtime() + minutes * 60_000L else 0L
+        if (minutes > 0) sleepJob = scope.launch {
+            delay(minutes * 60_000L)
+            expireTimer()
+        }
     }
 
-    fun progressCandidate(): org.json.JSONObject? {
-        val book = activeBook ?: return null
-        val engine = narration ?: return null
-        val at = engine.progress()
+    fun savePosition(file: File) {
+        if (activeBook?.file == file) checkpoint()
+    }
+
+    private fun progressCandidate(book: OpenBook, engine: Narration, at: TrackProgress): org.json.JSONObject? {
         val candidate = book.publication.progressPayload(chapter, null, engine.anchor, engine.fractionAt(at), true,
             if (listenEligible) Mode.Listen else Mode.Follow, engine.offsetInCueMs(at))
+        if (explicitSeek && !finishedTitle) candidate?.put("explicitSeek", true)
         return if (finishedTitle) candidate?.put("percentage", 100.0) else candidate
     }
 
@@ -782,11 +783,12 @@ internal object AudilegePlayback {
         val p = runCatching { engine.progress() }.getOrNull() ?: return
         lastPersist = SystemClock.elapsedRealtime()
         if (playing && p != playbackOrigin) hasPlaybackProgress = true
-        if (hasPlaybackProgress && (lastCheckpointMs != p.elapsedMs || lastCheckpointFinished != engine.finished)) {
+        if (hasPlaybackProgress && shouldStorePosition(chapter, p.elapsedMs, explicitSeek, finishedTitle) &&
+            (lastCheckpointMs != p.elapsedMs || lastCheckpointFinished != engine.finished || explicitSeek)) {
             lastCheckpointMs = p.elapsedMs
             lastCheckpointFinished = engine.finished
             val chapterFraction = engine.fractionAt(p)
-            val candidate = progressCandidate()
+            val candidate = progressCandidate(book, engine, p)
             prefs?.edit()?.also {
                 if (candidate != null) it.putString("$key.passage", candidate.toString())
                 sync?.remote?.let { remote -> it.putString("$key.audioServer", remote.toString()) }
@@ -800,6 +802,7 @@ internal object AudilegePlayback {
                 ?.putLong("$key.shelfProgressAt", System.currentTimeMillis())
                 ?.apply()
             candidate?.let { sync?.remember(it) }
+            explicitSeek = false
         }
         val bridge = sync ?: return
         if (bridge.pending != null && (syncNow || (!readerVisible && lastPersist - lastProgressSync >= 60_000)) &&
@@ -819,8 +822,6 @@ internal object AudilegePlayback {
     }
 
     fun stop(savePosition: Boolean = true) {
-        queueAdvance?.cancel()
-        queueAdvance = null
         completion = null
         sampleListeningStats(SystemClock.elapsedRealtime())
         if (savePosition) checkpoint(syncNow = true) else flushListeningStats()

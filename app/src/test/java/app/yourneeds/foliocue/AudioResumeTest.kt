@@ -45,4 +45,14 @@ class AudioResumeTest {
         assertEquals(50_000, resumeAfterPauseMs(55_000, 45_125, 5))
         assertEquals(0, resumeAfterPauseMs(750, 0, 30))
     }
+
+    @Test fun anUnchangedServerMarkerCannotValidateAStaleOrEmptyPlaybackClock() {
+        val saved = mark("chapter", 45.0, 35.0)
+        val local = mark("chapter", 45.0, 35.0).put("source", "narration")
+        assertTrue(canRestoreLocalAudio(saved, local, saved, 45_000))
+        assertFalse(canRestoreLocalAudio(saved, local, saved, 0))
+        assertFalse(canRestoreLocalAudio(saved, local.put("positionSeconds", 0), saved, 12_000))
+        val restart = mark("chapter", 0.0, 0.0).put("explicitSeek", true)
+        assertFalse(canRestoreLocalAudio(restart, local, restart, 45_000))
+    }
 }

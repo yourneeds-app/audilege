@@ -17,8 +17,26 @@ private val locationPattern = Regex("""^epubcfi\(/(\d+)/(\d+)(?:\[(?:\^.|[^\]])*
 private fun JSONObject.valueOf(field: String): String? =
     if (isNull(field)) null else optString(field).takeIf(String::isNotBlank)
 
-private fun JSONObject.stamp(field: String): Long? =
-    valueOf(field)?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+private fun JSONObject.stamp(field: String): Instant? =
+    valueOf(field)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+
+private fun JSONObject.revision(): Instant? =
+    stamp("updatedAt") ?: listOfNotNull(stamp("textUpdatedAt"), stamp("narrationUpdatedAt")).maxOrNull()
+
+private fun JSONObject.hasProgress() = optDouble("percentage") > 0 || optDouble("positionSeconds") > 0 ||
+    optDouble("narrationPercentage") > 0 || optInt("mediaOverlaySectionIndex") > 0
+
+private fun JSONObject.untouched() = revision() == null && !hasProgress() &&
+    valueOf("cfi") == null && valueOf("mediaOverlayFragment") == null
+
+private fun JSONObject.unconfirmedStart(): Boolean {
+    if (optBoolean("explicitSeek") || optString("source") == "text") return false
+    val seconds = optDouble("positionSeconds")
+    val atStart = seconds == 0.0 || (!seconds.isFinite() && optDouble("percentage") == 0.0)
+    if (!atStart) return false
+    return optString("source") == "narration" || (valueOf("mediaOverlayFragment") != null &&
+        (stamp("narrationUpdatedAt") ?: Instant.MIN) >= (stamp("textUpdatedAt") ?: Instant.MIN))
+}
 
 internal fun JSONObject.place(book: Publication, mode: Mode?): ReadingPlace? {
     val match = valueOf("cfi")?.let(locationPattern::matchEntire)
@@ -39,7 +57,7 @@ internal fun JSONObject.place(book: Publication, mode: Mode?): ReadingPlace? {
     val textStamp = stamp("textUpdatedAt")
     val narrationStamp = stamp("narrationUpdatedAt")
     val preferText = when {
-        textStamp != narrationStamp -> (textStamp ?: Long.MIN_VALUE) > (narrationStamp ?: Long.MIN_VALUE)
+        textStamp != narrationStamp -> (textStamp ?: Instant.MIN) > (narrationStamp ?: Instant.MIN)
         optString("source") == "narration" -> false
         optString("source") == "text" -> true
         else -> mode == Mode.Read
@@ -63,12 +81,17 @@ private fun JSONObject.newestLocator(): Int? {
     val text = stamp("textUpdatedAt")
     val narration = stamp("narrationUpdatedAt")
     if (text == null && narration == null) return null
-    return (text ?: Long.MIN_VALUE).compareTo(narration ?: Long.MIN_VALUE)
+    return (text ?: Instant.MIN).compareTo(narration ?: Instant.MIN).coerceIn(-1, 1)
 }
 
 /** Reaffirming the same locator is harmless, switching the newest locator can move the reader. */
 internal fun samePosition(a: JSONObject?, b: JSONObject?): Boolean =
     locatorFields.all { comparable(a, it) == comparable(b, it) } && a?.newestLocator() == b?.newestLocator()
+
+// Do not rebase a queued write onto a different server revision just because a device
+// returned to the same locator. The position can also contain web-only information.
+private fun sameRevision(a: JSONObject?, b: JSONObject): Boolean =
+    samePosition(a, b) && a?.stamp("updatedAt") == b.stamp("updatedAt")
 
 private fun sameNarration(server: JSONObject, candidate: JSONObject): Boolean =
     candidate.optString("source") == "narration" && candidate.valueOf("mediaOverlayFragment") != null &&
@@ -94,9 +117,11 @@ internal fun serverHasCandidate(server: JSONObject, candidate: JSONObject): Bool
         if (cfi == null || cfi != server.valueOf("cfi")) return false
         val narrationTime = server.stamp("narrationUpdatedAt") ?: return true
         return server.valueOf("mediaOverlayFragment") == null ||
-            (server.stamp("textUpdatedAt") ?: Long.MIN_VALUE) >= narrationTime
+            (server.stamp("textUpdatedAt") ?: Instant.MIN) >= narrationTime
     }
     if (!sameNarration(server, candidate)) return false
+    if (server.has("resumeMode") && (server.stamp("textUpdatedAt") ?: Instant.MIN) >
+        (server.stamp("narrationUpdatedAt") ?: Instant.MIN)) return false
     if (cfi == null || cfi == server.valueOf("cfi")) return true
     // BookOrbit can convert the same fragment to its own CFI with ID assertions.
     // It stamps both clocks together only when narration also moved the text.
@@ -106,15 +131,19 @@ internal fun serverHasCandidate(server: JSONObject, candidate: JSONObject): Bool
 
 /** A narration POST can commit its marker while BookOrbit keeps a previous, later text position. */
 private fun retainedText(server: JSONObject, previous: JSONObject?, candidate: JSONObject): Boolean =
-    candidate.valueOf("cfi") != null && sameNarration(server, candidate) &&
+    !server.has("resumeMode") && candidate.valueOf("cfi") != null && sameNarration(server, candidate) &&
         textFields.all { comparable(server, it) == comparable(previous, it) } &&
         server.valueOf("textUpdatedAt") == previous?.valueOf("textUpdatedAt")
 
 /** Text updates leave narration to the server. Resending an older marker would undo another device's listening. */
 internal fun writePayload(candidate: JSONObject, latest: JSONObject): JSONObject {
     val payload = JSONObject().put("source", candidate.optString("source", "text"))
-    if (latest.has("resumeMode") && candidate.has("resumeMode")) payload.put("resumeMode", candidate.getString("resumeMode"))
+    if (latest.has("resumeMode") && !candidate.isNull("resumeMode")) payload.put("resumeMode", candidate.getString("resumeMode"))
     val narration = payload.optString("source") == "narration"
+    if (narration && latest.has("resumeMode")) {
+        if (candidate.optBoolean("explicitSeek")) payload.put("explicitSeek", true)
+        if (candidate.has("remainingSeconds")) payload.put("remainingSeconds", candidate.get("remainingSeconds"))
+    }
     val legacy = !latest.has("textUpdatedAt") && !latest.has("narrationUpdatedAt")
     val fields = if (narration) locatorFields else textFields
     fields.forEach { field ->
@@ -138,6 +167,7 @@ internal class ReadingSync private constructor(
     private val submittedKey = "$key.sync.submitted"
     private val baseKey = "$key.sync.base"
     private val timeKey = "$key.sync.time"
+    private val passageKey = "$key.passage"
     private val mutex = Mutex()
     private fun stored(key: String) = preferences.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
@@ -145,16 +175,23 @@ internal class ReadingSync private constructor(
         private set
     @Volatile private var submitted: JSONObject? = stored(submittedKey)
     @Volatile private var baseline: JSONObject? = stored(baseKey)
-    @Volatile var remote: JSONObject? = initial ?: baseline
+    @Volatile var remote: JSONObject? = baseline
         private set
     @Volatile private var conflict = false
     @Volatile private var unavailable = false
     private var openingSnapshot: JSONObject? = null
     val local get() = pending ?: baseline
-    val resume get() = pending ?: remote
+    val resume: JSONObject? get() {
+        val queued = pending
+        if (queued != null && !queued.unconfirmedStart()) return queued
+        if (conflict && queued == null) baseline?.takeUnless { it.untouched() }?.let { return it }
+        val saved = remote
+        if (saved != null && !saved.untouched()) return saved
+        return baseline?.takeIf { it.hasProgress() } ?: stored(passageKey)?.takeIf { it.hasProgress() } ?: saved
+    }
     val localChangedAt: Long get() = preferences.getLong(timeKey, 0L).takeIf { it > 0 }
-        ?: changedAt(baseline) ?: 0L
-    val remoteChangedAt: Long? get() = changedAt(remote)
+        ?: baseline?.revision()?.toEpochMilli() ?: 0L
+    val remoteChangedAt: Long? get() = remote?.revision()?.toEpochMilli()
     val state: SyncState get() = when {
         conflict -> SyncState.Conflict
         unavailable -> SyncState.Unavailable
@@ -164,21 +201,34 @@ internal class ReadingSync private constructor(
 
     init { receiveInitial(initial) }
 
+    private fun stale(response: JSONObject): Boolean {
+        // An empty response has no timestamp and must not lower the last confirmed revision.
+        val known = remote?.revision() ?: baseline?.revision() ?: return false
+        val received = response.revision() ?: return false
+        return received < known
+    }
+
     @Synchronized private fun receiveInitial(initial: JSONObject?) {
         // The player and reader can attach to the same OpenBook after playback has already synced.
-        if (initial == null || initial === openingSnapshot) return
+        if (initial == null || initial === openingSnapshot || stale(initial)) return
         openingSnapshot = initial
         unavailable = false
         remote = initial
+        if (((initial.untouched() || initial.unconfirmedStart()) && baseline?.hasProgress() == true) ||
+            (pending?.unconfirmedStart() == true && initial.hasProgress())) {
+            conflict = true
+            return
+        }
         if (pending == null) {
             baseline = initial
             conflict = false
             preferences.edit().putString(baseKey, initial.toString()).apply()
-        } else conflict = !samePosition(baseline, initial) && !serverHasCandidate(initial, pending!!) &&
+        } else conflict = !sameRevision(baseline, initial) && !serverHasCandidate(initial, pending!!) &&
             !retainedText(initial, baseline, pending!!) && !priorWriteArrived(initial, pending!!)
     }
 
     @Synchronized fun remember(place: JSONObject) {
+        if (place.unconfirmedStart()) return
         if (pending?.toString() == place.toString()) return
         if (pending == null && !conflict && baseline?.let { serverHasCandidate(it, place) } == true) return
         pending = place
@@ -200,9 +250,10 @@ internal class ReadingSync private constructor(
         if (saved.valueOf("cfi") == null && saved.valueOf("mediaOverlayFragment") == null) return
         val copy = JSONObject(saved.toString())
         val useNarration = saved.valueOf("mediaOverlayFragment") != null &&
-            (saved.stamp("narrationUpdatedAt") ?: 0L) >= (saved.stamp("textUpdatedAt") ?: 0L)
+            (saved.stamp("narrationUpdatedAt") ?: Instant.MIN) >= (saved.stamp("textUpdatedAt") ?: Instant.MIN)
         copy.put("source", if (useNarration) "narration" else "text")
         if (copy.isNull("percentage")) copy.put("percentage", 0)
+        if (copy.unconfirmedStart()) copy.put("explicitSeek", true)
         remember(copy)
     }
 
@@ -210,6 +261,7 @@ internal class ReadingSync private constructor(
         if (pending != null) return@communicate exchange(false)
         val latest = online.progress()
         synchronized(this@ReadingSync) {
+            if (stale(latest)) return@synchronized state
             remote = latest
             if (pending != null) return@synchronized state
             conflict = baseline != null && !samePosition(baseline, latest)
@@ -240,11 +292,14 @@ internal class ReadingSync private constructor(
         if (conflict && !force) return SyncState.Conflict
         var expected = if (force && conflict) remote else baseline
         val latest = online.progress()
+        if (stale(latest)) return state
+        if (!force && candidate.unconfirmedStart() && latest.hasProgress()) return markConflict(latest)
         if (serverHasCandidate(latest, candidate)) return acknowledge(latest, candidate)
-        if (!samePosition(expected, latest) && priorWriteArrived(latest, candidate)) {
+        if (!sameRevision(expected, latest) && priorWriteArrived(latest, candidate)) {
             // Playback may have queued a new word while the server's last reply was lost.
             expected = latest
             synchronized(this) {
+                if (stale(latest)) return state
                 baseline = latest
                 remote = latest
                 preferences.edit().putString(baseKey, latest.toString()).apply()
@@ -252,8 +307,10 @@ internal class ReadingSync private constructor(
         }
         var saved = latest
         if (!retainedText(latest, expected, candidate)) {
-            if (!samePosition(expected, latest)) return markConflict(latest)
-            val receipt = submit(candidate, writePayload(candidate, latest), latest)
+            if (!sameRevision(expected, latest)) return markConflict(latest)
+            val payload = writePayload(candidate, latest)
+            if (force && candidate.unconfirmedStart() && latest.has("resumeMode")) payload.put("explicitSeek", true)
+            val receipt = submit(candidate, payload, latest)
             saved = receipt?.position ?: online.progress()
             if (serverHasCandidate(saved, candidate)) return acknowledge(saved, candidate)
             if (receipt?.superseded == true) return markConflict(saved)
@@ -263,7 +320,7 @@ internal class ReadingSync private constructor(
         // verify both locators so a concurrently changing device is never silently acknowledged.
         val checked = online.progress()
         if (serverHasCandidate(checked, candidate)) return acknowledge(checked, candidate)
-        if (!samePosition(saved, checked) || checked.valueOf("textUpdatedAt") != saved.valueOf("textUpdatedAt"))
+        if (!sameRevision(saved, checked) || checked.valueOf("textUpdatedAt") != saved.valueOf("textUpdatedAt"))
             return markConflict(checked)
         val text = JSONObject(candidate.toString()).put("source", "text")
         val receipt = submit(candidate, writePayload(text, checked), checked)
@@ -285,12 +342,14 @@ internal class ReadingSync private constructor(
     }
 
     @Synchronized private fun markConflict(latest: JSONObject): SyncState {
+        if (stale(latest)) return state
         remote = latest
         conflict = true
         return SyncState.Conflict
     }
 
     @Synchronized private fun acknowledge(latest: JSONObject, candidate: JSONObject): SyncState {
+        if (stale(latest)) return state
         remote = latest
         baseline = latest
         conflict = false
@@ -311,10 +370,6 @@ internal class ReadingSync private constructor(
                 return live
             }
             return ReadingSync(online, initial, preferences, key).also { sessions[key] = WeakReference(it) }
-        }
-
-        private fun changedAt(data: JSONObject?) = data?.let {
-            listOfNotNull(it.stamp("textUpdatedAt"), it.stamp("narrationUpdatedAt")).maxOrNull() ?: it.stamp("updatedAt")
         }
     }
 }

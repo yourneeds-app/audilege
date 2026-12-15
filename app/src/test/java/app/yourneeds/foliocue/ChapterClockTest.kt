@@ -4,6 +4,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ChapterClockTest {
+    @Test fun decoderResetDoesNotErasePositionButSeekingToZeroWorks() {
+        assertEquals(45000, stableMediaPosition(0, 1000, 45000))
+        assertEquals(45000, stableMediaPosition(null, 45000, 0))
+        assertEquals(0, stableMediaPosition(0, 0, 0))
+        assertEquals(340, stableMediaPosition(340, 0, 300))
+    }
+
+    @Test fun onlyAnExplicitSeekMayStoreAnUnplayedStart() {
+        assertEquals(false, shouldStorePosition(0, 0, explicitSeek = false, finished = false))
+        assertEquals(true, shouldStorePosition(0, 0, explicitSeek = true, finished = false))
+        assertEquals(true, shouldStorePosition(0, 1, explicitSeek = false, finished = false))
+        assertEquals(true, shouldStorePosition(1, 0, explicitSeek = false, finished = false))
+    }
+
     @Test fun commonAudioFileUsesChapterDurationAndPreservesSilence() {
         val clock = ChapterClock(listOf(Cue("a","one", 8000,8100), Cue("b","one", 8400,8600)))
         assertEquals(600, clock.duration)

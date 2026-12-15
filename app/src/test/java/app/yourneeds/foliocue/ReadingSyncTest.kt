@@ -216,6 +216,126 @@ class ReadingSyncTest {
     private fun narrated(n: Int) = place(n).put("source", "narration")
         .put("mediaOverlayFragment", "chapter.xhtml#word$n").put("mediaOverlaySectionIndex", 0)
 
+    private fun checkpoint(seconds: Int, tick: Int): JSONObject {
+        val stamp = "2026-12-15T08:20:00.12300${tick}Z"
+        return narrated(2).put("positionSeconds", seconds).put("percentage", seconds)
+            .put("updatedAt", stamp).put("narrationUpdatedAt", stamp).put("resumeMode", "listen")
+    }
+
+    @Test fun delayedOpenAndRefreshCannotReplaceANewerServerCheckpoint() = runBlocking {
+        val key = UUID.randomUUID().toString()
+        val prefs = preferences()
+        val server = Server(checkpoint(45, 2))
+        val bridge = ReadingSync.open(server, server.progress(), prefs, key)
+        server.row = checkpoint(70, 1)
+        ReadingSync.open(server, server.progress(), prefs, key)
+        assertEquals(SyncState.Synced, bridge.refresh())
+        assertEquals(45, bridge.resume!!.getInt("positionSeconds"))
+        assertEquals(45, JSONObject(prefs.getString("$key.sync.base", null)!!).getInt("positionSeconds"))
+        server.row = checkpoint(8, 3)
+        ReadingSync.open(server, server.progress(), prefs, key)
+        assertEquals(8, bridge.resume!!.getInt("positionSeconds"))
+        assertEquals(0, server.writes)
+    }
+
+    @Test fun anEmptyServerRowCannotHideALocalPassageOrEraseAPreviousReceipt() = runBlocking {
+        val key = UUID.randomUUID().toString()
+        val prefs = preferences()
+        prefs.edit().putString("$key.passage", checkpoint(45, 1).toString()).apply()
+        val server = Server(JSONObject().put("percentage", 0).put("updatedAt", JSONObject.NULL))
+        val bridge = ReadingSync.open(server, server.progress(), prefs, key)
+        assertEquals(45, bridge.resume!!.getInt("positionSeconds"))
+        ReadingSync.open(server, checkpoint(60, 2), prefs, key)
+        ReadingSync.open(server, server.progress(), prefs, key)
+        assertEquals(SyncState.Conflict, bridge.refresh())
+        ReadingSync.open(server, checkpoint(25, 1), prefs, key)
+        assertEquals(60, bridge.resume!!.getInt("positionSeconds"))
+        assertEquals(60, JSONObject(prefs.getString("$key.sync.base", null)!!).getInt("positionSeconds"))
+        assertEquals(0, server.writes)
+    }
+
+    @Test fun zeroFromAPreparingDecoderCannotReplaceAnOfflineCheckpointOrResetAnotherDevice() = runBlocking {
+        val server = Server(checkpoint(35, 1))
+        val bridge = ReadingSync.open(server, server.progress(), preferences(), UUID.randomUUID().toString())
+        bridge.remember(narrated(2).put("positionSeconds", 54.0))
+        val zero = narrated(2).put("percentage", 0).put("positionSeconds", 0)
+        bridge.remember(zero)
+        assertEquals(54, bridge.pending!!.getInt("positionSeconds"))
+        server.row = checkpoint(35, 2) // the same cue has been revisited on a second device
+        assertEquals(SyncState.Conflict, bridge.flush())
+        assertEquals(0, server.writes)
+        bridge.discardLocal()
+        bridge.remember(zero)
+        assertNull(bridge.pending)
+        bridge.remember(zero.put("explicitSeek", true))
+        assertEquals(SyncState.Synced, bridge.flush())
+        assertTrue(server.row.getBoolean("explicitSeek"))
+        assertEquals(0, server.row.getInt("positionSeconds"))
+    }
+
+    @Test fun unmarkedZeroFromAnOlderAppIsNeverAutomaticallyReplayedOnReconnect() = runBlocking {
+        val key = UUID.randomUUID().toString()
+        val prefs = preferences()
+        val server = Server(checkpoint(35, 1))
+        prefs.edit().putString("$key.sync.base", server.row.toString())
+            .putString("$key.sync.pending", narrated(2).put("positionSeconds", 0).put("percentage", 0).toString()).apply()
+        val bridge = ReadingSync.open(server, null, prefs, key)
+        assertEquals(SyncState.Conflict, bridge.flush())
+        assertEquals(0, server.writes)
+        assertEquals(35, bridge.resume!!.getInt("positionSeconds"))
+        assertEquals(SyncState.Synced, bridge.flush(true))
+        assertTrue(server.row.getBoolean("explicitSeek"))
+    }
+
+    @Test fun anotherDeviceMayExplicitlyRestartEvenWithinTheSameMillisecond() {
+        val key = UUID.randomUUID().toString()
+        val prefs = preferences()
+        val server = Server(checkpoint(35, 1))
+        val bridge = ReadingSync.open(server, server.progress(), prefs, key)
+        ReadingSync.open(server, checkpoint(0, 2), prefs, key)
+        assertEquals(SyncState.Conflict, bridge.state)
+        assertEquals(35, bridge.resume!!.getInt("positionSeconds"))
+        ReadingSync.open(server, checkpoint(0, 3).put("explicitSeek", true), prefs, key)
+        assertEquals(SyncState.Synced, bridge.state)
+        assertEquals(0, bridge.resume!!.getInt("positionSeconds"))
+    }
+
+    @Test fun matchingAudioFromALostReplyCannotSupersedeTheOtherDevicesLaterText() = runBlocking {
+        val server = Server(checkpoint(8, 1))
+        val bridge = ReadingSync.open(server, server.progress(), preferences(), UUID.randomUUID().toString())
+        bridge.remember(narrated(2).put("positionSeconds", 15))
+        server.receive = {
+            bridge.remember(narrated(2).put("positionSeconds", 18))
+            throw java.io.IOException("Interrupted after saving the audio")
+        }
+        try { bridge.flush(); fail("Expected lost reply") } catch (_: java.io.IOException) { }
+        server.receive = null
+        server.row = checkpoint(15, 2).put("textUpdatedAt", "2026-12-15T08:20:00.123003Z")
+            .put("updatedAt", "2026-12-15T08:20:00.123003Z")
+        assertEquals(SyncState.Conflict, bridge.flush())
+        assertEquals(1, server.writes)
+    }
+
+    @Test fun restartIntentAndRemainingDurationRoundTripThroughTheGroupedProtocol() {
+        val latest = checkpoint(35, 1)
+        val restart = narrated(2).put("positionSeconds", 0).put("percentage", 0)
+            .put("explicitSeek", true).put("resumeMode", "listen").put("remainingSeconds", 90.5)
+        val payload = writePayload(restart, latest)
+        val write = groupedProgressWrite(7L, payload, latest).getJSONArray("writes").getJSONObject(0)
+        assertTrue(write.getBoolean("explicitSeek"))
+        assertEquals(latest.getString("updatedAt"), write.getString("editedAt"))
+        assertEquals(90.5, write.getJSONObject("narration").getDouble("remainingSeconds"), .001)
+        val stamp = "2026-12-15T08:20:00.123002Z"
+        val row = JSONObject("""{"fileId":7,"resumeMode":"listen","explicitSeek":true,"percentage":0,
+            "updatedAt":"$stamp","koreader":null,"text":{"cfi":null,"page":null,"updatedAt":null},
+            "narration":{"seconds":0,"fragment":"chapter.xhtml#word2","sectionIndex":0,"remainingSeconds":90.5,
+              "percentage":0,"updatedAt":"$stamp"},
+            "kobo":{"source":null,"type":null,"value":null,"contentPercent":null}}""")
+        val result = JSONObject().put("items", org.json.JSONArray().put(row)).groupedPosition(7L)
+        assertTrue(result.getBoolean("explicitSeek"))
+        assertFalse(writePayload(restart, JSONObject()).has("explicitSeek"))
+    }
+
     private class RewindServer : ProgressEndpoint {
         var row = JSONObject().put("percentage", 8).put("cfi", "epubcfi(/6/2!/4/8)")
             .put("textUpdatedAt", "2026-11-24T08:00:00Z")

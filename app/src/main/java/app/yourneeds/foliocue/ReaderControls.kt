@@ -123,7 +123,7 @@ internal fun ReaderDock(
     mode: Mode, chapter: Int, hasPrevious: Boolean, hasNext: Boolean, progress: TrackProgress?,
     previewDurationMs: Int, speed: Float,
     playing: Boolean, loading: Boolean, audioAvailable: Boolean, onPrevious: () -> Unit,
-    onNext: () -> Unit, onContents: () -> Unit, onSpeed: () -> Unit, onPlay: () -> Unit,
+    onNext: () -> Unit, onContents: () -> Unit, onSpeed: () -> Unit, onPlay: () -> Unit, previewPositionMs: Int = 0,
     onRepeat: (() -> Unit)? = null,
     pages: Pair<Int, Int>? = null, audioAfterChapterMs: Long? = null, onUndoJump: (() -> Unit)? = null,
 ) {
@@ -134,7 +134,7 @@ internal fun ReaderDock(
                 if (mode == Mode.Listen) {
                     var drag by remember(chapter) { mutableStateOf<Float?>(null) }
                     val duration = progress?.durationMs ?: previewDurationMs
-                    val position = drag?.roundToInt() ?: progress?.elapsedMs ?: 0
+                    val position = drag?.roundToInt() ?: progress?.elapsedMs ?: previewPositionMs
                     val remaining = (duration - position).coerceAtLeast(0)
                     val remainingAtSpeed = (remaining / speed.toDouble()).toLong()
                     val label = stringResource(R.string.track_progress)

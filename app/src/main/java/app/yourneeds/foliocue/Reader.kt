@@ -635,7 +635,10 @@ internal class Narration(
 
     fun progress(): TrackProgress {
         if (finished) return TrackProgress(clock.duration, clock.duration)
-        val ms = if (prepared && !seeking) buffered?.position ?: remote?.currentPosition ?: player?.currentPosition ?: startMs else startMs
+        val ms = if (prepared && !seeking) {
+            val current = buffered?.position ?: remote?.currentPosition ?: player?.currentPosition
+            stableMediaPosition(current, startMs, highlightPositionMs)
+        } else startMs
         return TrackProgress(clock.elapsed(index, ms), clock.duration)
     }
 

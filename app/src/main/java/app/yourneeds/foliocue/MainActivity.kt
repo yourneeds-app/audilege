@@ -82,7 +82,7 @@ internal fun keyOf(value: String): String = MessageDigest.getInstance("SHA-256")
 internal data class OpenBook(
     val file: File, val publication: Publication, val mode: Mode? = null, val online: OnlineBook? = null,
     val serverProgress: org.json.JSONObject? = null, val resumeSession: Boolean = false,
-    val measurement: ReaderMeasurement? = null, val startChapter: Int? = null,
+    val measurement: ReaderMeasurement? = null, val startChapter: Int? = null, val pauseOnOpen: Boolean = false,
 )
 internal data class BookDetail(
     val entry: CatalogEntry, val onlineBook: OnlineBook?, val localFile: File, val publication: Publication?,
@@ -226,7 +226,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         is Catalog -> entry.coverUrl?.let(catalog::cover)
         else -> null
     }
-    fun openDetail(detail: BookDetail, mode: Mode, local: Boolean, refreshProgress: Boolean = !local, startChapter: Int? = null) {
+    fun openDetail(detail: BookDetail, mode: Mode, local: Boolean, refreshProgress: Boolean = !local, startChapter: Int? = null, pauseOnOpen: Boolean = false) {
         val run = if (busy) null else ReaderMeasurement.begin(context, mode, detail.entry.title, if (local) "EPUB" else "Server")
         perform(R.string.book_error) {
             opened = withContext(Dispatchers.IO) {
@@ -239,7 +239,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 val publication = if (local) Publication(detail.localFile, title) else detail.publication ?: error("Publication")
                 run?.mark("publication")
                 OpenBook(detail.localFile, publication, mode, online,
-                    if (refreshProgress) runCatching { online?.progress() }.getOrNull() else null, measurement = run, startChapter = startChapter)
+                    if (refreshProgress) runCatching { online?.progress() }.getOrNull() else null, measurement = run, startChapter = startChapter, pauseOnOpen = pauseOnOpen)
             }
         }
     }
@@ -274,7 +274,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             if (detail.publication != null) run?.mark("publication")
             if (resumeIn != null && detail.publication != null) opened = withContext(Dispatchers.IO) {
                 OpenBook(detail.localFile, detail.publication, if (detail.publication.spine.none { it.overlay.isNotBlank() }) Mode.Read else resumeIn, detail.onlineBook,
-                    runCatching { detail.onlineBook?.progress() }.getOrNull(), measurement = run)
+                    runCatching { detail.onlineBook?.progress() }.getOrNull(), measurement = run, pauseOnOpen = true)
             }
         }
     }
@@ -340,12 +340,9 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
     val completion = AudilegePlayback.completion
     LaunchedEffect(completion) {
         if (completion != null) {
-            if (opened?.file == completion.file) {
-                if (completion.next == null) leaveBookForShelf(ShelfTab.Home) else {
-                    opened = completion.next
-                    details = null
-                }
-            }
+            if (opened?.file == completion.file) leaveBookForShelf(ShelfTab.Home)
+            completion.queueId?.let { id -> queueItems = queueItems.filterNot { it.id == id } }
+            reload++
             AudilegePlayback.consumeCompletion(completion)
         }
     }
@@ -438,7 +435,8 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
     }
 
     MaterialTheme(colorScheme = appAppearanceColors(accent)) {
-        val book = opened
+        // Dispose the finished reader in this frame, before the navigation effect clears opened.
+        val book = opened?.takeUnless { it.file == completion?.file }
         if (book == null) AppVolumeFeedback()
         if (book == null) SystemBarAppearance(activity)
         if (book != null) {
@@ -478,7 +476,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 openReadAlong = openReadAlong,
                 openMeasurement = book.measurement, startChapter = book.startChapter,
                 onFinishedReading = { leaveBookForShelf(ShelfTab.Home) },
-                resumeSession = book.resumeSession, backLabel = if (details != null && !settings && !statistics && !form)
+                resumeSession = book.resumeSession, pauseOnOpen = book.pauseOnOpen, backLabel = if (details != null && !settings && !statistics && !form)
                     R.string.reader_back else R.string.back) { mode, target ->
                 val bookKey = keyOf(book.file.absolutePath)
                 val index = readerPrefs.getInt("$bookKey.chapter",0)
@@ -627,7 +625,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                     val local = detailsForBook(localBook)
                     val detail = if (entry != null) local.copy(entry = entry) else local
                     details = detail
-                    openDetail(detail, mode, local = true, refreshProgress = detail.onlineBook != null && current != null)
+                    openDetail(detail, mode, local = true, refreshProgress = detail.onlineBook != null && current != null, pauseOnOpen = true)
                 } else if (entry != null) showDetails(entry, resumeIn = mode)
             }
         } else emptyList()
@@ -689,9 +687,9 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                     enqueue = d.entry.url.path.substringAfterLast('/').toLongOrNull()
                         ?.takeIf { orbit?.supportsSharedQueue == true }
                         ?.let { id -> { updateQueue("queue",id) } },
-                    open = { mode,offline,start ->
+                    open = { mode,offline,start,resuming ->
                         if (mode == Mode.Follow && d.onlineBook?.detail?.readAlongBookId != null) showDetails(d.entry, mode)
-                        else openDetail(d,mode,offline, startChapter = start)
+                        else openDetail(d,mode,offline, startChapter = start, pauseOnOpen = resuming)
                     },
                     download = {
                         perform(R.string.book_error) {
@@ -878,7 +876,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                             failedTitle = null
                                             val local = detailsForBook(offline).copy(shelfMode = retry.shelf)
                                             details = local
-                                            retry.resume?.let { openDetail(local, it, true) }
+                                            retry.resume?.let { openDetail(local, it, true, pauseOnOpen = true) }
                                         }) { Text(stringResource(R.string.offline_open)) }
                                         TextButton(onClick = {
                                             if (problem == R.string.session_expired) profileForm(selected)

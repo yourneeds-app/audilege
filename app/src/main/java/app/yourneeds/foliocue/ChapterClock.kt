@@ -56,3 +56,11 @@ internal class ChapterClock(private val cues: List<Cue>) {
         return this[low]
     }
 }
+
+/** A decoder can return zero while its route is being torn down. A real seek resets both clocks. */
+internal fun stableMediaPosition(current: Int?, start: Int, observed: Int): Int =
+    if (current == null || current <= 0) maxOf(start, observed) else current
+
+/** The uninitialised clock at the start of the book is not a user action. */
+internal fun shouldStorePosition(chapter: Int, elapsed: Int, explicitSeek: Boolean, finished: Boolean) =
+    chapter > 0 || elapsed > 0 || explicitSeek || finished
