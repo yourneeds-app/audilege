@@ -10,6 +10,13 @@
     <string name="activity_completed_total">Abgeschlossene Bücher insgesamt: %1$d</string>
     <string name="activity_unknown_hint">Einige Serversitzungen haben keine bekannte Aktivitätsart. Sie zählen nur unter Alle Aktivitäten.</string>
     <string name="activity_per_active_day">Ø je aktivem Tag</string>
+    <string name="activity_days_in_year">%1$d von %2$d</string>
+    <string name="activity_inactive">Inaktiv</string>
+    <string name="activity_less">Weniger</string>
+    <string name="activity_more">Mehr</string>
+    <string name="activity_select_day">Tag auswählen</string>
+    <string name="activity_previous_day">Vorheriger Tag</string>
+    <string name="activity_next_day">Nächster Tag</string>
     <string name="activity_account_totals">Dein Profil · Gesamt</string>
     <string name="activity_finished">Abgeschlossene Bücher</string>
     <string name="activity_current_streak">Aktuelle Serie</string>

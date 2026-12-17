@@ -11,6 +11,7 @@ internal data class ListeningRecap(
     val range: ListeningRange, val total: Long, val activeDays: Int, val activeDayAverage: Long,
     val bestStreak: Int, val bars: List<ListeningBar>, val books: List<BookListening>,
     val authors: List<AuthorListening>, val peak: ListeningBar?, val unassignedBookTime: Long, val yearlyBars: Boolean,
+    val dailyMillis: Map<LocalDate, Long>,
 )
 
 internal fun listeningRange(period: ListeningPeriod, anchor: LocalDate, first: LocalDate): ListeningRange = when (period) {
@@ -73,5 +74,6 @@ internal fun listeningRecap(summary: ListeningSummary, period: ListeningPeriod, 
     }.sortedWith(compareByDescending<AuthorListening> { it.millis }.thenBy { it.name })
     val activeDayAverage = if (active.isEmpty()) 0L else active.sumOf { byDate.getValue(it) } / active.size
     return ListeningRecap(range, total, active.size, activeDayAverage, best, bars, books, authors,
-        bars.filter { it.millis > 0 }.maxByOrNull { it.millis }, (total - books.sumOf { it.millis }).coerceAtLeast(0), yearlyBars)
+        bars.filter { it.millis > 0 }.maxByOrNull { it.millis }, (total - books.sumOf { it.millis }).coerceAtLeast(0),
+        yearlyBars, byDate)
 }

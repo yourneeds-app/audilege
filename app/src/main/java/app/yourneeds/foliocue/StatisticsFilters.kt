@@ -55,8 +55,11 @@ internal fun StatisticsFilters(
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.statistics_previous_period))
                 }
             }
-            Text(rangeLabel, Modifier.weight(1f).semantics { heading() }, textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.titleLarge)
+            BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                val compactYear = period == ListeningPeriod.YEAR && maxWidth < 200.dp * LocalDensity.current.fontScale
+                Text(if (compactYear) range.start.year.toString() else rangeLabel,
+                    Modifier.semantics { heading() }, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
+            }
             if (period != ListeningPeriod.ALL) {
                 IconButton(onClick = { onShift(1) }, enabled = canGoForward) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.statistics_next_period))
