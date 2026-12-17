@@ -38,7 +38,6 @@
     <string name="shelf_empty">Connect a server or import an EPUB to start your library.</string>
     <string name="shelf_offline_size">Offline · %1$s</string>
     <string name="shelf_more_hits">Search more pages</string>
-    <string name="shelf_audio">Narrated EPUB</string>
     <string name="shelf_plain">EPUB</string>
     <string name="shelf_categories">Categories</string>
     <string name="shelf_all_media">All</string>

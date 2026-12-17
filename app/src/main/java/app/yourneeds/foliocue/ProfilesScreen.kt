@@ -55,7 +55,7 @@ internal fun ProfilesScreen(profiles: List<Profile>, selected: Profile?, busy: B
             item {
                 OutlinedCard(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape,
                     border = BorderStroke(1.dp, if (selected == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(AudilegeLayout.compactInset), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             ProfileSymbol(R.drawable.shelf_download)
                             Column(Modifier.weight(1f)) {
@@ -82,7 +82,7 @@ private fun ProfileCard(profile: Profile, active: Boolean, busy: Boolean, select
             else MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(if (active) 1.5.dp else 1.dp,
             if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.padding(AudilegeLayout.compactInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ProfileSymbol(R.drawable.shelf_profile)
                 Column(Modifier.weight(1f)) {

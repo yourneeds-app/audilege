@@ -98,7 +98,12 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
         }
         return
     }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val palette = MaterialTheme.colorScheme
+    val accent = activityAccent(kind)
+    val chartPalette = remember(palette, accent) {
+        palette.copy(primary = accent, onPrimary = contrastingInk(accent))
+    }
+    Surface(Modifier.fillMaxSize(), color = palette.background) {
         Column(Modifier.safeDrawingPadding()) {
             val pull = rememberPullToRefreshState()
             FolioBar(stringResource(R.string.listening_statistics), back = close) {
@@ -129,7 +134,7 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
                             Text(stringResource(if (period == ListeningPeriod.ALL) R.string.statistics_total else R.string.statistics_period_time),
                                 style = MaterialTheme.typography.labelLarge)
                             Text(listeningTimeLabel(recap.total), style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                                fontWeight = FontWeight.SemiBold, color = accent)
                             HorizontalDivider(Modifier.padding(vertical = 3.dp))
                             val titleCount = if (recap.unassignedBookTime > 0) {
                                 if (recap.books.isEmpty()) "—" else stringResource(R.string.statistics_minimum_count, recap.books.size)
@@ -147,13 +152,17 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 item {
-                    ListeningChart(recap, period, today, openPeriod = if (period in listOf(ListeningPeriod.ALL, ListeningPeriod.YEAR)) { date ->
-                        anchorText = date.toString()
-                        periodName = (if (period == ListeningPeriod.ALL && recap.yearlyBars) ListeningPeriod.YEAR else ListeningPeriod.MONTH).name
-                    } else null)
+                    MaterialTheme(colorScheme = chartPalette) {
+                        ListeningChart(recap, period, today, openPeriod = if (period in listOf(ListeningPeriod.ALL, ListeningPeriod.YEAR)) { date ->
+                            anchorText = date.toString()
+                            periodName = (if (period == ListeningPeriod.ALL && recap.yearlyBars) ListeningPeriod.YEAR else ListeningPeriod.MONTH).name
+                        } else null)
+                    }
                 }
                 if (period == ListeningPeriod.YEAR) item(key = "active-days") {
-                    ActivityCalendar(recap, today, summary.activityThreshold)
+                    MaterialTheme(colorScheme = chartPalette) {
+                        ActivityCalendar(recap, today, summary.activityThreshold)
+                    }
                 }
                 item {
                     Text(stringResource(R.string.statistics_top_books), style = MaterialTheme.typography.titleLarge,
@@ -173,7 +182,7 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
                             val compact = maxWidth < 280.dp * LocalDensity.current.fontScale
                             val duration = @Composable {
                                 Text(listeningTimeLabel(book.millis), style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary)
+                                    color = accent)
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -232,7 +241,7 @@ internal fun ListeningStatisticsScreen(context: Context, profile: Profile?, cata
                                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(author.name, Modifier.padding(end = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(listeningTimeLabel(author.millis), style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary)
+                                        color = accent)
                                 }
                             }
                         }

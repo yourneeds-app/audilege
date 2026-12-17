@@ -55,7 +55,14 @@ class MainActivity : ComponentActivity() {
         releaseVolumeKeys = installVolumeKeys(window, appVolume)
         enableEdgeToEdge()
         if (savedInstanceState == null) handlePlaybackIntent(intent)
-        setContent { FolioCue(this, playerRequest) }
+        setContent {
+            // Rotation is handled in place. Measure the live window even with a per-app locale.
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalShortWindow provides (maxHeight < 420.dp)) {
+                    FolioCue(this@MainActivity, playerRequest)
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -434,7 +441,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         }
     }
 
-    MaterialTheme(colorScheme = appAppearanceColors(accent)) {
+    MaterialTheme(colorScheme = appAppearanceColors(accent), typography = AudilegeLayout.typography, shapes = AudilegeLayout.shapes) {
         // Dispose the finished reader in this frame, before the navigation effect clears opened.
         val book = opened?.takeUnless { it.file == completion?.file }
         if (book == null) AppVolumeFeedback()
@@ -752,7 +759,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             MenuItem(R.string.shelf_categories, selected = tab == ShelfTab.Discover && category != "podcast", icon = R.drawable.shelf_grid) { category = ""; navigate(ShelfTab.Discover) },
             if (history.any { screen -> screen.page.entries.any { it.category == "podcast" } })
                 MenuItem(R.string.shelf_podcasts, selected = tab == ShelfTab.Discover && category == "podcast",
-                    icon = R.drawable.shelf_headphones) { openPodcasts("") } else null,
+                    icon = R.drawable.shelf_podcast) { openPodcasts("") } else null,
             if (orbit?.supportsSharedQueue == true)
                 MenuItem(R.string.queue_title, icon = R.drawable.shelf_list) { if (!busy) updateQueue() } else null,
             MenuItem(R.string.listening_statistics, icon = R.drawable.menu_statistics) { if (!busy) statistics = true }
@@ -831,10 +838,10 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                                 }
                                             }
                                         },empty = {
-                                            if (!catalogLoading || tab == ShelfTab.Downloads) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                Text(stringResource(when { tab == ShelfTab.Downloads -> R.string.shelf_empty_downloads
+                                            if (!catalogLoading || tab == ShelfTab.Downloads) EmptyShelf(tab.icon,
+                                                stringResource(when { tab == ShelfTab.Downloads -> R.string.shelf_empty_downloads
                                                     selected == null -> R.string.shelf_empty
-                                                    else -> R.string.empty }))
+                                                    else -> R.string.empty })) {
                                                 if (selected == null && tab != ShelfTab.Downloads) Button(onClick = { profileForm(null) }) {
                                                     Text(stringResource(R.string.shelf_connect))
                                                 }

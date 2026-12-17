@@ -1,0 +1,14 @@
+<resources>
+    <string name="media_audio">Audiobook</string>
+    <string name="media_ebook">E-book</string>
+    <string name="media_podcast">Podcast</string>
+    <string name="accent_blue">Ocean</string>
+    <string name="accent_mint">Mint</string>
+    <string name="accent_apricot">Apricot</string>
+    <string name="accent_berry">Berry</string>
+    <string name="queue_position">Position %1$d, move or remove</string>
+    <plurals name="shelf_series_count">
+        <item quantity="one">%1$d volume</item>
+        <item quantity="other">%1$d volumes</item>
+    </plurals>
+</resources>

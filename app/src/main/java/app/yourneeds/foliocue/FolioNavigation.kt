@@ -18,7 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
@@ -64,7 +65,13 @@ internal fun FolioDrawer(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
                         },
-                        icon = item.icon?.let { drawable -> { Icon(painterResource(drawable), null) } },
+                        shape = AudilegeLayout.controlShape,
+                        icon = item.icon?.let { drawable -> { Icon(painterResource(drawable), null, tint = when (drawable) {
+                            R.drawable.shelf_podcast -> mediaAccent("podcast")
+                            R.drawable.shelf_headphones -> mediaAccent("audio")
+                            R.drawable.shelf_along -> mediaAccent("audilege")
+                            else -> if (item.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        }) } },
                         selected = item.selected,
                         onClick = {
                             scope.launch {
@@ -107,7 +114,7 @@ internal fun AudilegeWordmark(modifier: Modifier = Modifier) {
         painter = painterResource(R.drawable.audilege_wordmark),
         contentDescription = stringResource(R.string.audilege_brand),
         modifier = modifier.aspectRatio(1672f / 472f),
-        colorFilter = if (dark) ColorFilter.tint(Color(0xFFE4E1DF)) else null,
+        colorFilter = if (dark) ColorFilter.tint(MaterialTheme.colorScheme.primary) else null,
     )
 }
 
@@ -123,6 +130,8 @@ internal fun SystemBarAppearance(activity: MainActivity) {
     }
 }
 
+internal val LocalShortWindow = compositionLocalOf { false }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FolioBar(
@@ -131,8 +140,17 @@ internal fun FolioBar(
     backLabel: Int = R.string.back, brand: Boolean = false, actions: @Composable RowScope.() -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val compact = LocalShortWindow.current
     TopAppBar(
-        title = { if (brand) AudilegeWordmark(Modifier.width(100.dp)) else Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        expandedHeight = if (compact) 48.dp else 64.dp,
+        title = {
+            if (brand) AudilegeWordmark(Modifier.width(120.dp))
+            else BoxWithConstraints {
+                val small = compact || maxWidth < 85.dp * LocalDensity.current.fontScale
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = if (small) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+            }
+        },
         navigationIcon = {
             if (back != null) IconButton(onClick = back, enabled = backEnabled) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(backLabel))

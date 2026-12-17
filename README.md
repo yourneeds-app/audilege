@@ -1,5 +1,7 @@
 # Audilege
 
+Version 0.4.76 · Choose from eight accent options in Settings → Appearance. Lavender identifies read-along editions, blue audiobooks, mint e-books and apricot podcasts. Mixed shelves align titles while keeping each cover’s proportions. Up Next shows the position of each title. Tap the number to reorder or remove it, or press and hold to drag. In landscape the player puts artwork beside the controls.
+
 Version 0.4.75 · The yearly statistics calendar now shows one month per row. Tap a day to see its date and activity time. The sync indicator stays in the toolbar while the statistics refresh.
 
 Version 0.4.74 · Continue listening opens the player at your saved position. Press Play to resume. Chapters advance automatically within a book. Playback stops at the end of the last chapter, leaving the other titles in Up Next for you to choose. Returning from the mini-player keeps the current playback state. Use Server 0.4.45 for the matching web controls and progress checks.

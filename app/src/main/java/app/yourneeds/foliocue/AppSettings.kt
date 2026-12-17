@@ -6,7 +6,19 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -250,11 +262,70 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 }
 
 @Composable
+private fun SettingIcon(title: Int) {
+    val (icon, category) = when (title) {
+        R.string.profile_and_server -> R.drawable.shelf_profile to ""
+        R.string.material_display -> R.drawable.theme_palette to "audilege"
+        R.string.design_reading -> R.drawable.shelf_book to "ebook"
+        R.string.design_playback -> R.drawable.shelf_headphones to "audio"
+        R.string.shelf_podcasts -> R.drawable.shelf_podcast to "podcast"
+        R.string.language -> R.drawable.settings_language to ""
+        R.string.updates -> R.drawable.shelf_download to ""
+        else -> R.drawable.settings_info to ""
+    }
+    Surface(shape = AudilegeLayout.coverShape, color = mediaTint(category)) {
+        Icon(painterResource(icon), null, Modifier.padding(8.dp).size(20.dp), tint = mediaAccent(category))
+    }
+    Spacer(Modifier.width(AudilegeLayout.gutter))
+}
+
+@Composable
+private fun AccentPicker(current: Accent, choose: (Accent) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val night = colors.surface.luminance() < .25f
+    val style = MaterialTheme.typography.labelMedium
+    val names = Accent.entries.map { stringResource(it.label) }
+    val measurer = rememberTextMeasurer()
+    val longest = remember(measurer, style, names) {
+        names.maxOf { measurer.measure(it, style, softWrap = false).size.width }
+    }
+    Text(stringResource(R.string.accent), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cell = with(LocalDensity.current) { longest.toDp() } + 8.dp
+        val columns = if (maxWidth >= cell * 4 + 12.dp) 4 else 2
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Accent.entries.chunked(columns).forEach { group ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    group.forEach { option ->
+                        val color = chosenAccent(option, night)
+                        val selected = option == current
+                        Column(Modifier.weight(1f).clip(AudilegeLayout.coverShape)
+                            .then(if (selected) Modifier.background(colors.primaryContainer) else Modifier)
+                            .selectable(selected, role = Role.RadioButton, onClick = { choose(option) })
+                            .padding(horizontal = 3.dp, vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.size(30.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+                                if (selected) Icon(Icons.Default.Check, null, Modifier.size(19.dp), tint = contrastingInk(color))
+                            }
+                            Text(names[option.ordinal], style = style, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsGroup(title: Int, selected: Boolean, choose: () -> Unit, content: @Composable () -> Unit) {
     val state = stringResource(if (selected) R.string.design_expanded else R.string.design_collapsed)
-    OutlinedCard(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedCard(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape,
+        colors = CardDefaults.outlinedCardColors(containerColor = colors.surfaceContainerLow),
+        border = BorderStroke(1.dp, if (selected) colors.primary.copy(alpha = .65f) else colors.outlineVariant)) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = choose).semantics { stateDescription = state }.heightIn(min = 56.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            SettingIcon(title)
             Text(stringResource(title), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             Icon(if (selected) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                 contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -268,7 +339,7 @@ private fun SettingsGroup(title: Int, selected: Boolean, choose: () -> Unit, con
 private fun ToggleRow(title: Int, selected: Boolean, choose: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(value = selected, role = Role.Switch, onValueChange = choose).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(title), Modifier.weight(1f))
+        Text(stringResource(title), Modifier.weight(1f).padding(end = AudilegeLayout.gutter))
         Switch(checked = selected, onCheckedChange = null)
     }
 }
@@ -373,9 +444,11 @@ internal fun SettingsScreen(
                     measurementReport = ReaderMeasurement.report(context)
                 }) { Text(stringResource(R.string.measurement_report)) }
                 if (onProfiles != null) OutlinedCard(onClick = onProfiles, modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     shape = AudilegeLayout.cardShape) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
+                        SettingIcon(R.string.profile_and_server)
                         Text(stringResource(R.string.profile_and_server), Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium)
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
@@ -383,10 +456,11 @@ internal fun SettingsScreen(
                     }
                 }
                 SettingsGroup(R.string.material_display, expanded == R.string.material_display, { expand(R.string.material_display) }) {
-                    Choice(stringResource(R.string.design_app_theme), listOf(R.string.system, R.string.day, R.string.night), mode) {
+                    Text(stringResource(R.string.design_app_theme), style = MaterialTheme.typography.titleSmall)
+                    SelectionStrip(listOf(R.string.system, R.string.day, R.string.night).map { stringResource(it) }, mode) {
                         prefs.edit().putInt("appTheme", it).apply()
                     }
-                    Choice(stringResource(R.string.accent), Accent.entries.map { it.label }, accent.ordinal) { setAccent(Accent.entries[it]) }
+                    AccentPicker(accent, setAccent)
                     ToggleRow(R.string.design_cover, adaptive) { prefs.edit().putBoolean("coverAccent", it).apply() }
                 }
                 SettingsGroup(R.string.design_reading, expanded == R.string.design_reading, { expand(R.string.design_reading) }) {
@@ -414,7 +488,7 @@ internal fun SettingsScreen(
                 }
                 SettingsGroup(R.string.language, expanded == R.string.language, { expand(R.string.language) }) {
                     val options = listOf("", "de", "en")
-                    Choice(stringResource(R.string.language), listOf(R.string.system, R.string.german, R.string.english),
+                    SelectionStrip(listOf(R.string.system, R.string.german, R.string.english).map { stringResource(it) },
                         options.indexOf(language).coerceAtLeast(0)) {
                         if (options[it] != language) {
                             display.edit().putString("language", options[it]).apply()

@@ -1,6 +1,9 @@
 package app.yourneeds.foliocue
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.background
@@ -8,7 +11,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -27,7 +34,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -71,51 +77,30 @@ internal fun shelfProgressPercent(local: Double, savedAt: Long, pending: Boolean
 }
 
 @Composable
-private fun <T> ShelfFilterRows(options: List<Pair<T, Int>>, selected: T, select: (T) -> Unit) {
-    val labels = options.map { stringResource(it.second) }
-    val style = MaterialTheme.typography.labelLarge
+private fun StatusFilters(selected: ShelfStatus, select: (ShelfStatus) -> Unit) {
+    val labels = listOf(R.string.shelf_all_status, R.string.shelf_started, R.string.shelf_finished)
+        .map { stringResource(it) }
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold)
     val measurer = rememberTextMeasurer()
-    val widest = remember(labels, style, measurer) {
+    val longest = remember(labels, style, measurer) {
         labels.maxOf { measurer.measure(it, style, softWrap = false).size.width }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap = 8.dp
-        val inset = 4.dp
-        val minimum = with(LocalDensity.current) { maxOf(98.dp * fontScale, widest.toDp() + inset * 2) }
-        val columns = ((maxWidth + gap) / (minimum + gap)).toInt().coerceAtLeast(1)
-        val perRow = when {
-            options.size <= columns -> options.size
-            columns >= 3 && options.size in 5..6 -> 3
-            options.size == 3 -> 1
-            else -> minOf(2, columns)
-        }
-        if (perRow == 1 && options.size == 3) {
+        val width = with(LocalDensity.current) { longest.toDp() }
+        if (width + 8.dp <= (maxWidth - 6.dp) / labels.size) {
+            SelectionStrip(labels, selected.ordinal) { select(ShelfStatus.entries[it]) }
+        } else {
             var expanded by remember { mutableStateOf(false) }
-            val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-            Box {
-                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(labels[index] + " ▾")
-                }
-                DropdownMenu(expanded, { expanded = false }) {
-                    options.forEachIndexed { at, option ->
-                        DropdownMenuItem(text = { Text(labels[at]) }, onClick = {
-                            expanded = false
-                            select(option.first)
-                        })
-                    }
-                }
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = AudilegeLayout.controlShape) {
+                Text(labels[selected.ordinal], Modifier.weight(1f))
+                Icon(Icons.Default.ArrowDropDown, null)
             }
-        } else Column {
-            options.indices.chunked(perRow).forEach { row ->
-                val cellWidth = (this@BoxWithConstraints.maxWidth - gap * (row.size - 1)) / row.size
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { index ->
-                        val value = options[index].first
-                        FilterChip(selected == value, { select(value) }, {
-                            Text(labels[index], Modifier.requiredWidth((cellWidth - inset * 2).coerceAtLeast(1.dp)),
-                                style = style, textAlign = TextAlign.Center)
-                        }, modifier = Modifier.weight(1f))
-                    }
+            DropdownMenu(expanded, { expanded = false }) {
+                labels.forEachIndexed { index, label ->
+                    DropdownMenuItem(text = { Text(label) },
+                        leadingIcon = { if (index == selected.ordinal) Icon(Icons.Default.Check, null) },
+                        onClick = { select(ShelfStatus.entries[index]); expanded = false })
                 }
             }
         }
@@ -182,11 +167,32 @@ internal data class RecentBook(val item: ShelfItem, val mode: Mode, val chapter:
 
 @Composable
 internal fun ShelfTabs(tab: ShelfTab?, enabled: Boolean, onSelect: (ShelfTab) -> Unit) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-        listOf(ShelfTab.Home, ShelfTab.Library, ShelfTab.Downloads).forEach { target ->
+    val palette = MaterialTheme.colorScheme
+    val tabs = listOf(ShelfTab.Home, ShelfTab.Library, ShelfTab.Downloads)
+    if (LocalShortWindow.current) {
+        Row(Modifier.fillMaxWidth().background(palette.surfaceContainerLow).navigationBarsPadding()
+            .displayCutoutPadding().selectableGroup()) {
+            tabs.forEach { target ->
+                val selected = tab == target
+                Box(Modifier.weight(1f).height(48.dp)
+                    .selectable(selected, enabled = enabled, role = Role.Tab, onClick = { onSelect(target) }),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(target.icon), stringResource(target.label),
+                        Modifier.background(if (selected) palette.primaryContainer else Color.Transparent, CircleShape)
+                            .padding(horizontal = 18.dp, vertical = 6.dp).size(24.dp),
+                        tint = if (selected) palette.primary else palette.onSurfaceVariant)
+                }
+            }
+        }
+        return
+    }
+    NavigationBar(containerColor = palette.surfaceContainerLow, tonalElevation = 0.dp) {
+        tabs.forEach { target ->
             NavigationBarItem(tab == target, { onSelect(target) }, enabled = enabled,
+                colors = NavigationBarItemDefaults.colors(selectedIconColor = palette.primary,
+                    selectedTextColor = palette.primary, indicatorColor = palette.primaryContainer),
                 icon = { Icon(painterResource(target.icon), null) }, label = {
-                    Text(stringResource(target.label), maxLines = 2, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(target.label), maxLines = 2, style = MaterialTheme.typography.labelMedium)
                 })
         }
     }
@@ -194,9 +200,12 @@ internal fun ShelfTabs(tab: ShelfTab?, enabled: Boolean, onSelect: (ShelfTab) ->
 
 @Composable
 internal fun ShelfRail(tab: ShelfTab, enabled: Boolean, onSelect: (ShelfTab) -> Unit) {
-    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+    val palette = MaterialTheme.colorScheme
+    NavigationRail(containerColor = palette.surfaceContainerLow) {
         listOf(ShelfTab.Home, ShelfTab.Library, ShelfTab.Downloads).forEach { target ->
             NavigationRailItem(tab == target, { onSelect(target) }, enabled = enabled,
+                colors = NavigationRailItemDefaults.colors(selectedIconColor = palette.primary,
+                    selectedTextColor = palette.primary, indicatorColor = palette.primaryContainer),
                 icon = { Icon(painterResource(target.icon), null) },
                 label = { Text(stringResource(target.label), style = MaterialTheme.typography.labelSmall) })
         }
@@ -207,53 +216,88 @@ internal fun ShelfRail(tab: ShelfTab, enabled: Boolean, onSelect: (ShelfTab) -> 
 private fun ContinueReading(books: List<RecentBook>, covers: CoverStore, enabled: Boolean) {
     val lead = books.first()
     val item = lead.item
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CoverTheme(covers, item.coverKey, lead.coverSources) {
             val accent = MaterialTheme.colorScheme.primary
-            val base = lerp(accent, Color(0xff101d21), .68f)
+            val base = lerp(Color(0xff101521), accent, .18f)
+            val wash = lerp(Color(0xff14182a), accent, .46f)
+            val light = readableAccent(lerp(Color.White, accent, .26f), wash)
+            val label = when (lead.mode) {
+                Mode.Read -> R.string.home_last_read
+                Mode.Listen -> R.string.home_last_listen
+                Mode.Follow -> R.string.home_last_follow
+            }
             Surface(onClick = item.open, enabled = enabled, shape = AudilegeLayout.cardShape,
                 color = base, contentColor = Color.White, modifier = Modifier.fillMaxWidth()) {
-                BoxWithConstraints(Modifier.background(Brush.horizontalGradient(listOf(base, lerp(accent,Color(0xff14212c),.46f), accent))).padding(18.dp)) {
-                    val artWidth = (maxWidth * .26f).coerceAtMost(120.dp)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val label = when (lead.mode) {
-                                Mode.Read -> R.string.home_last_read
-                                Mode.Listen -> R.string.home_last_listen
-                                Mode.Follow -> R.string.home_last_follow
+                BoxWithConstraints(Modifier.background(Brush.horizontalGradient(listOf(base, base, wash))).padding(18.dp)) {
+                    val compact = maxWidth < 320.dp
+                    val wide = maxWidth >= 500.dp
+                    val square = lead.mode == Mode.Listen || item.category == "podcast"
+                    val artWidth = (maxWidth * (if (square) .36f else .29f)).coerceAtMost(if (square) 192.dp else 132.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (wide) 32.dp else 14.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(painterResource(if (item.category == "podcast") R.drawable.shelf_podcast else modeIcon(lead.mode)),
+                                        null, Modifier.size(17.dp), tint = light)
+                                    Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = light)
+                                }
+                                Text(item.title, style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontSize = if (compact) 21.sp else 24.sp, lineHeight = 28.sp,
+                                    letterSpacing = (-.4).sp), fontWeight = FontWeight.Bold,
+                                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                val byline = item.showTitle.ifBlank { item.author }
+                                if (byline.isNotBlank()) Text(byline, style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = .88f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (wide) {
+                                    Spacer(Modifier.height(6.dp))
+                                    ResumeSummary(lead, light)
+                                }
                             }
-                            Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
-                            Text(item.title, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif)
-                            if (item.showTitle.isNotBlank() || item.author.isNotBlank()) Text(item.showTitle.ifBlank { item.author }, style = MaterialTheme.typography.bodyMedium)
-                            lead.fraction?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                color = Color.White, trackColor = Color.White.copy(alpha = .28f)) }
-                            val location = listOfNotNull(lead.chapter.takeIf { it.isNotBlank() && item.category != "podcast" }, lead.percentLabel(), lead.remainingSeconds?.takeIf { lead.mode == Mode.Listen }?.let { stringResource(R.string.audio_book_remaining, clockLabel(it*1000)) }).joinToString(" · ")
-                            if (location.isNotEmpty()) Text(location, style = MaterialTheme.typography.labelMedium)
-                            Surface(modifier = Modifier.padding(top = 6.dp), shape = CircleShape, color = Color(0xffe6efe1), contentColor = Color(0xff1d332d)) {
-                                Text(stringResource(modeAction(lead.mode,true)), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
-                            }
+                            BookCover(item.title, covers, item.coverKey, lead.coverSources, Modifier.width(artWidth)
+                                .aspectRatio(if (square) 1f else .67f).shadow(8.dp, AudilegeLayout.coverShape),
+                                crop = item.category == "podcast", category = item.category, mode = lead.mode)
                         }
-                        BookCover(item.title, covers, item.coverKey, lead.coverSources, Modifier.width(artWidth).aspectRatio(if (lead.mode == Mode.Listen || item.category == "podcast") 1f else .67f), crop = item.category == "podcast")
+                        if (!wide) ResumeSummary(lead, light)
                     }
                 }
             }
         }
-        if (item.category == "audilege" && item.modeAction != null) Row {
+        if (item.category == "audilege" && item.modeAction != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Mode.entries.filter { it != lead.mode }.forEach { mode ->
-                TextButton(onClick = { item.modeAction.invoke(mode) }, enabled = enabled) { Text(stringResource(mode.label)) }
+                FilledTonalButton(onClick = { item.modeAction.invoke(mode) }, enabled = enabled,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = AudilegeLayout.controlShape,
+                    contentPadding = PaddingValues(6.dp), colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = mediaTint("", mode), contentColor = mediaAccent("", mode))) {
+                    Icon(painterResource(modeIcon(mode)), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(mode.label))
+                }
             }
         }
         if (books.size > 1) {
-            Text(stringResource(R.string.home_started), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ShelfHeading(stringResource(R.string.home_started))
+            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(books.drop(1).take(12)) { book ->
-                    Surface(onClick = book.item.open, enabled = enabled, modifier = Modifier.width(184.dp),
-                        shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-                        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            BookCover(book.item.title, covers, book.item.coverKey, book.coverSources, Modifier.width(32.dp).aspectRatio(if (book.mode == Mode.Listen || book.item.category == "podcast") 1f else .67f), crop = book.item.category == "podcast")
-                            Column {
-                                Text(book.item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                                Text(listOfNotNull(stringResource(book.mode.label), book.percentLabel()).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
+                    val category = book.item.category
+                    val tint = mediaAccent(category, book.mode)
+                    val square = book.mode == Mode.Listen || category == "podcast"
+                    Surface(onClick = book.item.open, enabled = enabled, modifier = Modifier.width(218.dp),
+                        shape = AudilegeLayout.controlShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.width(55.dp).height(72.dp), contentAlignment = Alignment.Center) {
+                                BookCover(book.item.title, covers, book.item.coverKey, book.coverSources,
+                                    Modifier.width(if (square) 55.dp else 48.dp).aspectRatio(if (square) 1f else .67f),
+                                    crop = category == "podcast", category = category, mode = book.mode)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(book.item.title, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleSmall)
+                                Text(listOfNotNull(stringResource(book.mode.label), book.percentLabel()).joinToString(" · "),
+                                    color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                book.fraction?.let { RecentProgress(it, tint, tint.copy(alpha = .2f)) }
                             }
                         }
                     }
@@ -263,7 +307,41 @@ private fun ContinueReading(books: List<RecentBook>, covers: CoverStore, enabled
     }
 }
 
-private fun RecentBook.percentLabel() = fraction?.let { "${(it * 100).roundToInt()} %" }
+@Composable
+private fun RecentProgress(fraction: Float, color: Color, track: Color) {
+    Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(track)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).clip(CircleShape).background(color))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ResumeSummary(lead: RecentBook, light: Color) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val location = listOfNotNull(lead.chapter.takeIf { it.isNotBlank() && lead.item.category != "podcast" },
+            lead.percentLabel()).joinToString(" · ")
+        val remaining = lead.remainingSeconds?.takeIf { lead.mode == Mode.Listen }?.let {
+            stringResource(R.string.audio_book_remaining, clockLabel(it * 1000))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            lead.fraction?.let { RecentProgress(it, light, Color.White.copy(alpha = .22f)) }
+            if (location.isNotEmpty() || remaining != null) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (location.isNotEmpty()) Text(location, Modifier.padding(end = if (remaining == null) 0.dp else 8.dp),
+                        style = MaterialTheme.typography.labelMedium)
+                    if (remaining != null) Text(remaining, style = MaterialTheme.typography.labelMedium, color = light)
+                }
+            }
+        }
+        Surface(shape = CircleShape, color = light, contentColor = contrastingInk(light)) {
+            Text(stringResource(modeAction(lead.mode, true)), Modifier.padding(horizontal = 20.dp, vertical = 11.dp),
+                style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+private fun RecentBook.percentLabel() = fraction?.let { "${(it * 100).roundToInt()}\u00A0%" }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -345,10 +423,12 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                 Icon(painterResource(R.drawable.menu_upload), stringResource(R.string.import_epub))
             }
             if (!home && !seriesView) Box {
-                TextButton(onClick = { sortMenu = true }) { Text(stringResource(R.string.shelf_sort)) }
+                IconButton(onClick = { sortMenu = true }) {
+                    Icon(painterResource(R.drawable.shelf_sort), stringResource(R.string.shelf_sort))
+                }
                 DropdownMenu(sortMenu, { sortMenu = false }) {
                     choices.forEachIndexed { index, label -> DropdownMenuItem(text = { Text(stringResource(label)) },
-                        leadingIcon = { if (index == sort) Text("✓") },
+                        leadingIcon = { if (index == sort) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = { setSort(index); sortMenu = false }) }
                 }
             }
@@ -377,17 +457,14 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                     Icon(Icons.Default.Close, stringResource(R.string.shelf_clear_search))
                 } }
             })
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val columns = when {
-                home -> GridCells.Fixed(3)
-                list && !seriesView -> GridCells.Fixed(1)
-                maxWidth < 360.dp -> GridCells.Fixed(2)
-                maxWidth < 520.dp -> GridCells.Fixed(3)
-                else -> GridCells.Adaptive(136.dp)
-            }
+        BoxWithConstraints(Modifier.align(Alignment.CenterHorizontally)
+            .widthIn(max = if (home) 760.dp else AudilegeLayout.shelfWidth).fillMaxSize()) {
+            val columns = if (list && !home && !seriesView) 1 else shelfColumns(maxWidth, LocalDensity.current.fontScale)
             PullToRefreshBox(isRefreshing = loading, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-            LazyVerticalGrid(columns, state = grid, contentPadding = PaddingValues(start = AudilegeLayout.pageInset, end = AudilegeLayout.pageInset, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyVerticalGrid(GridCells.Fixed(columns), state = grid,
+                contentPadding = PaddingValues(start = AudilegeLayout.pageInset, end = AudilegeLayout.pageInset, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(AudilegeLayout.gutter),
+                horizontalArrangement = Arrangement.spacedBy(AudilegeLayout.gutter)) {
                 item(span = { GridItemSpan(maxLineSpan) }) { header() }
                 if (canFilter && (category.isNotEmpty() || items.any { it.category.isNotEmpty() })) item(span = { GridItemSpan(maxLineSpan) }) {
                     val categories = listOf("" to R.string.shelf_all_media, "audilege" to R.string.app,
@@ -395,12 +472,10 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                         "podcast" to R.string.shelf_podcasts, "series" to R.string.home_series).filter { (value, _) ->
                         value.isEmpty() || value == category || (value == "series" && series.isNotEmpty()) || items.any { it.matchesCategory(value) }
                     }
-                    ShelfFilterRows(categories, category, setCategory)
+                    MediaFilters(categories, category, setCategory)
                 }
                 if (tab == ShelfTab.Library && !seriesView) item(span = { GridItemSpan(maxLineSpan) }) {
-                    ShelfFilterRows(listOf(ShelfStatus.All to R.string.shelf_all_status,
-                        ShelfStatus.Started to R.string.shelf_started,
-                        ShelfStatus.Finished to R.string.shelf_finished), status, setStatus)
+                    StatusFilters(status, setStatus)
                 }
                 if (facetAuthor.isNotEmpty() || facetSeries.isNotEmpty() || facetNarrator.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     InputChip(true, clearFacet, { Text(facetSeries.ifEmpty { facetAuthor.ifEmpty { facetNarrator } }) },
@@ -413,13 +488,11 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                 val preview = homeQueue.filterNot { it.id == recent.firstOrNull()?.item?.bookId }.take(3)
                 if (home && preview.isNotEmpty()) item(key = "home:queue", span = { GridItemSpan(maxLineSpan) }) {
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.queue_title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            TextButton(onClick = openQueue) { Text(stringResource(R.string.shelf_see_all)) }
-                        }
-                        preview.forEach { row ->
+                        ShelfHeading(stringResource(R.string.queue_title), openQueue)
+                        preview.forEachIndexed { index, row ->
+                            if (index > 0) Spacer(Modifier.height(8.dp))
                             val entry = items.firstOrNull { it.bookId == row.id }
-                            val tile = entry ?: ShelfItem("queue:${row.id}", row.title, "", { null }, openQueue)
+                            val tile = entry?.copy(narrator = "", narratorAction = null) ?: ShelfItem("queue:${row.id}", row.title, "", { null }, openQueue)
                             LibraryTile(tile, covers, list = true, enabled = !busy, open = tile.resume ?: tile.open)
                         }
                     }
@@ -431,8 +504,7 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                 }
                 if (seriesView) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text(stringResource(R.string.home_series), Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        ShelfHeading(stringResource(R.string.home_series))
                     }
                     val matches = series.filter { it.name.contains(query.trim(), ignoreCase = true) }
                     items(matches, key = { it.name }) { row ->
@@ -447,20 +519,20 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                 if ((!home || freshEpisodes.isNotEmpty()) && (home || podcastView) && query.isBlank() && shows.isNotEmpty() && show == null)
                     item(key = "podcast:shows", span = { GridItemSpan(maxLineSpan) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(if (home) R.string.home_podcasts else R.string.shelf_podcasts), Modifier.weight(1f).semantics { heading() },
-                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                if (!podcastView) TextButton(onClick = { openPodcasts("") }) { Text(stringResource(R.string.shelf_see_all)) }
-                            }
+                            ShelfHeading(stringResource(if (home) R.string.home_podcasts else R.string.shelf_podcasts),
+                                if (podcastView) null else ({ openPodcasts("") }), mediaAccent("podcast"))
                             if (home) freshEpisodes.forEach { episode ->
                                 Surface(onClick = episode.resume ?: episode.open, enabled = !busy,
-                                    shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-                                    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        BookCover(episode.showTitle, covers, episode.coverKey, episode.cover, Modifier.size(52.dp), crop = true)
-                                        Column(Modifier.weight(1f)) {
-                                            Text(episode.title, style = MaterialTheme.typography.titleSmall)
-                                            Text(episode.showTitle.ifBlank { episode.author }, style = MaterialTheme.typography.bodySmall)
+                                    shape = AudilegeLayout.controlShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(AudilegeLayout.gutter)) {
+                                        BookCover(episode.showTitle, covers, episode.coverKey, episode.cover,
+                                            Modifier.size(56.dp), crop = true, category = "podcast")
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(episode.showTitle.ifBlank { episode.author }, style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis, color = mediaAccent("podcast"))
+                                            Text(episode.title, style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -468,24 +540,28 @@ internal fun ShelfContent(tab: ShelfTab, items: List<ShelfItem>, recent: List<Re
                                 items(shows, key = { it.key }) { episode ->
                                     Box(Modifier.width(106.dp)) {
                                         LibraryTile(episode.copy(title = episode.showTitle.ifBlank { episode.author },
-                                            author = "", caption = "", played = false, percent = 0.0), covers, false, !busy) { openPodcasts(episode.showKey) }
+                                            author = "", caption = "", narrator = "", series = "", otherFinished = false,
+                                            played = false, percent = 0.0), covers, false, !busy) { openPodcasts(episode.showKey) }
                                     }
                                 }
                             }
                         }
                     }
-                if (!seriesView && (!home || visible.isNotEmpty())) item(span = { GridItemSpan(maxLineSpan) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                val displayed = if (home) visible.filterNot { it.bookId in excluded ||
+                    it.title == recent.firstOrNull()?.item?.title }.take(columns) else visible
+                if (!seriesView && (!home || displayed.isNotEmpty())) item(span = { GridItemSpan(maxLineSpan) }) {
+                    if (home) ShelfHeading(stringResource(R.string.home_new), seeAll)
+                    else Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (podcastView) show?.showTitle ?: stringResource(R.string.shelf_episodes)
-                            else stringResource(if (home) R.string.home_new else if (tab == ShelfTab.Downloads) R.string.local else R.string.shelf_mine),
+                            else stringResource(if (tab == ShelfTab.Downloads) R.string.local else R.string.shelf_mine),
                             Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        if (home && items.isNotEmpty()) TextButton(onClick = seeAll) { Text(stringResource(R.string.shelf_see_all)) }
-                        if (!home) IconButton(onClick = { setList(!list) }) { Icon(painterResource(if (list) R.drawable.shelf_grid else R.drawable.shelf_list),
+                        IconButton(onClick = { setList(!list) }) { Icon(painterResource(if (list) R.drawable.shelf_grid else R.drawable.shelf_list),
                             stringResource(if (list) R.string.shelf_grid else R.string.shelf_list)) }
                     }
                 }
-                if (!seriesView) items(if (home) visible.filterNot { it.bookId in excluded || it.title == recent.firstOrNull()?.item?.title }.take(3) else visible, key = { it.key }) { book ->
-                    LibraryTile(book, covers, list && !home, !busy, book.open)
+                if (!seriesView) itemsIndexed(displayed, key = { _, book -> book.key }) { index, book ->
+                    val align = columns > 1 && mixedCoverRow(index, columns, displayed.size) { displayed[it].squareCover() }
+                    LibraryTile(book, covers, list && !home, !busy, alignMixed = align, open = book.open)
                 }
                 if (visible.isEmpty() && !seriesView && !busy && !loading && (!home || shows.isEmpty())) item(span = { GridItemSpan(maxLineSpan) }) {
                     if (filtering) Column {

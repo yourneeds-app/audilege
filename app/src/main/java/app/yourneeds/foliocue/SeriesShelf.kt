@@ -8,8 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -35,11 +35,7 @@ internal fun shelfSeries(items: List<ShelfItem>): List<ShelfSeries> = items
 @Composable
 internal fun ContinueSeriesRow(series: List<ShelfSeries>, covers: CoverStore, enabled: Boolean, seeAll: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.home_continue_series),
-                Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = seeAll) { Text(stringResource(R.string.shelf_see_all)) }
-        }
+        ShelfHeading(stringResource(R.string.home_continue_series), seeAll)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(series, key = { it.name }) { row ->
                 val next = row.next ?: return@items
@@ -54,20 +50,27 @@ internal fun SeriesTile(series: ShelfSeries, covers: CoverStore, enabled: Boolea
     next: ShelfItem? = null, open: () -> Unit) {
     val coverBooks = (listOfNotNull(next) + series.books).distinctBy { it.key }.take(3)
     Surface(onClick = open, enabled = enabled, modifier = modifier,
-        shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            BoxWithConstraints(Modifier.fillMaxWidth().height(103.dp)) {
-                val step = minOf(12.dp, maxWidth / 8)
-                val coverWidth = minOf(70.dp, maxWidth - step * 2)
+        shape = AudilegeLayout.controlShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                val step = minOf(16.dp, maxWidth * .115f)
+                val width = maxWidth - step * 2
+                val depth = coverBooks.lastIndex
                 coverBooks.withIndex().reversed().forEach { (index, book) ->
-                    BookCover("", covers, book.coverKey, book.cover,
-                        Modifier.offset(x = step * index, y = (index * 5).dp).size(coverWidth, 92.dp))
+                    val square = book.squareCover()
+                    BookCover(book.title, covers, book.coverKey, book.cover,
+                        Modifier.offset(x = step * (index - depth / 2f), y = step * (depth / 2f - index) * .45f)
+                            .size(if (square) width else width * .78f, if (square) width else width * 1.15f),
+                        category = book.category)
                 }
             }
-            Text(series.name, style = MaterialTheme.typography.titleSmall, minLines = if (next == null) 2 else 1,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (next != null) Text(next.title, style = MaterialTheme.typography.bodySmall,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(series.name, style = MaterialTheme.typography.titleSmall, minLines = 2,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(next?.title ?: pluralStringResource(R.plurals.shelf_series_count, series.books.size, series.books.size),
+                style = MaterialTheme.typography.labelMedium, color = mediaAccent(next?.category.orEmpty()),
+                minLines = if (next != null) 2 else 1, maxLines = if (next != null) 2 else 1,
+                textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
         }
     }
 }

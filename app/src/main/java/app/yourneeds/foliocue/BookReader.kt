@@ -14,11 +14,13 @@ import androidx.core.view.ViewCompat
 import kotlin.math.roundToInt
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -623,13 +625,12 @@ internal fun BookReader(
                         Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.List, stringResource(R.string.contents))
                     }
                     if (mode != Mode.Listen) TextButton(onClick = { dialog = R.string.settings }) {
-                        Text("Aa", Modifier.semantics { contentDescription = context.getString(R.string.design_reading) })
+                        Text("Aa", Modifier.semantics { contentDescription = context.getString(R.string.design_reading) },
+                            style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
-            if (mode == Mode.Listen) {
-                ListeningArtwork(book, online, file, covers, location.index, Modifier.weight(1f), podcast = OfflineBooks.isPodcast(prefs, file))
-            } else {
+            if (mode != Mode.Listen) {
                 key(displayed) {
                     AndroidView(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -716,7 +717,9 @@ internal fun BookReader(
                     Text(stringResource(R.string.reader_follow_again))
                 }
             }
-            if (controls || mode == Mode.Listen) {
+            if (controls || mode == Mode.Listen) ReaderPanel(mode, book, online, file, covers, location.index,
+                podcast = mode == Mode.Listen && OfflineBooks.isPodcast(prefs, file),
+                speed = speed, onSpeed = { dialog = R.string.speed }) { compact ->
                 if (syncState == SyncState.Unavailable) {
                     Column(Modifier.padding(start = 16.dp, end = 16.dp)) {
                         Text(stringResource(R.string.sync_retry_automatic), style = MaterialTheme.typography.labelMedium,
@@ -824,7 +827,7 @@ internal fun BookReader(
                         book.narrationAfter(if (attached) playback.chapter else location.index) else null,
                     onUndoJump = if (mode == Mode.Listen && attached && playback.canUndoJump) playback::undoJump else null,
                     previewPositionMs = previewPosition,
-                    onSpeed = { dialog = R.string.speed },
+                    compact = compact,
                     onRepeat = if (mode == Mode.Follow && chapterCues.isNotEmpty()) ::repeatSentence else null,
                     onPlay = {
                         if (attached) {
@@ -892,14 +895,22 @@ internal fun BookReader(
                 if (title == R.string.player_modes) {
                     Column {
                         modes.forEach { entry ->
-                            TextButton(onClick = { changeMode(entry); dialog = null }) { Text(stringResource(entry.label)) }
+                            val current = entry == mode
+                            TextButton(onClick = { changeMode(entry); dialog = null },
+                                modifier = Modifier.fillMaxWidth().semantics { selected = current },
+                                shape = AudilegeLayout.controlShape,
+                                colors = ButtonDefaults.textButtonColors(
+                                    containerColor = if (current) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                    contentColor = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                )) { Text(stringResource(entry.label)) }
                         }
                     }
                 } else if (title == R.string.contents) {
                     LazyColumn(Modifier.heightIn(max = 440.dp)) {
                         items(book.contents) { entry ->
                             val index = book.spine.indexOfFirst { it.path == entry.path }
-                            TextButton(onClick = {
+                            val current = index == displayed.index
+                            Surface(onClick = {
                                 if (mode == Mode.Listen) {
                                     captureVisible { history.add(it) }
                                     if (attached) playback.selectChapter(index, entry.fragment)
@@ -907,9 +918,14 @@ internal fun BookReader(
                                 }
                                 else visit(ReaderTarget(index, anchor = entry.fragment))
                                 dialog = null
-                            }) {
+                            }, modifier = Modifier.fillMaxWidth().semantics { selected = current },
+                                shape = AudilegeLayout.controlShape,
+                                color = if (current) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                contentColor = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) {
                                 val name = entry.label.ifBlank { stringResource(R.string.section, index + 1, book.spine.size) }
-                                Text(if (index == displayed.index) "$name · ${stringResource(R.string.reader_here)}" else name)
+                                Text(if (current) "$name · ${stringResource(R.string.reader_here)}" else name,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                                    style = if (current) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
