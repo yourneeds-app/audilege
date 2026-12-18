@@ -1,17 +1,14 @@
 package app.yourneeds.foliocue
 
-import android.media.MediaPlayer
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import kotlin.math.roundToInt
 
-/** Applies the requested curve to the bands offered by this MediaPlayer session. */
+/** Applies the requested curve to the bands offered by this local audio session. */
 internal class LocalPlaybackEqualizer(private val onUnavailable: (Boolean) -> Unit) {
     private var effect: AudioEffect? = null
     private var tone = AudiobookTone()
-
-    fun apply(player: MediaPlayer, requested: AudiobookTone) = apply(player.audioSessionId, requested)
 
     fun apply(sessionId: Int, requested: AudiobookTone) {
         tone = requested

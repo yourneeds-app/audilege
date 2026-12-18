@@ -3,10 +3,6 @@ package app.yourneeds.foliocue
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
-import android.media.AudioAttributes
-import android.media.AudioRouting
-import android.media.MediaPlayer
-import android.media.PlaybackParams
 import android.net.Uri
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -16,9 +12,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.File
 import java.util.UUID
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import org.json.JSONObject
 
 private const val SELECTION_ACTION = 0x415544
@@ -590,6 +583,7 @@ internal class Narration(
     startIndex: Int,
     private val onClock: (Int, Int) -> Unit,
     private val onFailure: () -> Unit,
+    private val levels: LevelSession,
     private val senderGeneration: Long? = null,
     private val nextSectionUsesAudio: suspend (String) -> Boolean,
     onEqualizerUnavailable: (Boolean) -> Unit = {},
@@ -600,7 +594,6 @@ internal class Narration(
     val audio get() = timeline.cue.audio
     val fraction get() = fractionAt(progress())
     val anchor get() = timeline.cue.fragment
-    private var player: MediaPlayer? = null
     private var buffered: StreamingBuffer? = null
     private var remote: AirPlayTrack? = null
     private val tonePrefs = context.getSharedPreferences("reader", Context.MODE_PRIVATE)
@@ -611,18 +604,10 @@ internal class Narration(
             tone = AudiobookTone.read(tonePrefs)
             remote?.setTone(tone)
             buffered?.let { if (prepared) equalizer.apply(it.sessionId, tone) }
-            val current = player
-            if (current != null && prepared) equalizer.apply(current, tone)
         }
+        if (key == null || key == LevelMode.KEY) levels.mode = LevelMode.read(tonePrefs)
     }
-    private val routed = AudioRouting.OnRoutingChangedListener { route ->
-        val current = player
-        if (current != null && current === route && prepared) equalizer.apply(current, tone)
-    }
-    val retainsAudioFile get() = senderGeneration != null
     private var prepared = false
-    private var seeking = false
-    private var ended = false
     private var waitForTrackEndAt: Int? = null
     private var startMs = timeline.cue.start
     private var tempo = 1f
@@ -631,12 +616,15 @@ internal class Narration(
         private set
     private var highlightPositionMs = 0
 
-    init { tonePrefs.registerOnSharedPreferenceChangeListener(toneListener) }
+    init {
+        levels.mode = LevelMode.read(tonePrefs)
+        tonePrefs.registerOnSharedPreferenceChangeListener(toneListener)
+    }
 
     fun progress(): TrackProgress {
         if (finished) return TrackProgress(clock.duration, clock.duration)
-        val ms = if (prepared && !seeking) {
-            val current = buffered?.position ?: remote?.currentPosition ?: player?.currentPosition
+        val ms = if (prepared) {
+            val current = buffered?.position ?: remote?.currentPosition
             stableMediaPosition(current, startMs, highlightPositionMs)
         } else startMs
         return TrackProgress(clock.elapsed(index, ms), clock.duration)
@@ -645,22 +633,18 @@ internal class Narration(
     fun fractionAt(position: TrackProgress): Double =
         if (finished) 1.0 else (position.elapsedMs.toDouble() / position.durationMs).coerceIn(0.0, 1.0)
 
-    suspend fun attach(file: File) {
-        val generation = senderGeneration
-        if (generation != null) attachRemote { AirPlayTrack.local(context, generation, file, onFailure) }
-        else attach { current -> file.inputStream().use { current.setDataSource(it.fd) } }
+    suspend fun attachRemote(file: File) {
+        attachRemote { AirPlayTrack.local(context, levels, requireNotNull(senderGeneration), file, onFailure) }
     }
 
-    suspend fun attach(stream: AudioStream, refresh: () -> AudioStream) {
-        val generation = senderGeneration
-        if (generation != null) attachRemote { AirPlayTrack.online(context, generation, stream, refresh, onFailure) }
-        else attach { current -> current.setDataSource(context, Uri.parse(stream.url.toString()), stream.headers) }
+    suspend fun attachRemote(stream: AudioStream, refresh: () -> AudioStream) {
+        attachRemote { AirPlayTrack.online(context, levels, requireNotNull(senderGeneration), stream, refresh, onFailure) }
     }
 
-    suspend fun attach(buffer: StreamingBuffer) {
+    suspend fun attach(buffer: StreamingBuffer, file: File? = null) {
         closePlayer()
         buffered = buffer
-        buffer.open(audio, startMs)
+        buffer.open(audio, startMs, file)
         val tail = timeline.unmarkedTrackTail(buffer.duration)
         if (tail != null && !nextSectionUsesAudio(audio)) waitForTrackEndAt = tail
         buffer.onError = onFailure
@@ -683,88 +667,17 @@ internal class Narration(
         remote?.seek(startMs, clock.mediaEnd(index), wantsPlayback, tempo)
     }
 
-    private suspend fun attach(source: (MediaPlayer) -> Unit) {
-        closePlayer()
-        val current = MediaPlayer()
-        player = current
-        try {
-            current.setWakeMode(context, android.os.PowerManager.PARTIAL_WAKE_LOCK)
-            current.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            source(current)
-            current.setOnCompletionListener { if (it === player) ended = true }
-            current.setOnSeekCompleteListener {
-                if (it === player) {
-                    seeking = false
-                    if (wantsPlayback) resumePlayer()
-                }
-            }
-            suspendCancellableCoroutine<Unit> { ready ->
-                current.setOnPreparedListener { if (ready.isActive) ready.resume(Unit) }
-                current.setOnErrorListener { _, what, extra ->
-                    if (ready.isActive) {
-                        val failure = when (extra) {
-                            MediaPlayer.MEDIA_ERROR_IO, MediaPlayer.MEDIA_ERROR_TIMED_OUT ->
-                                java.io.IOException("Audio $what/$extra")
-                            else -> IllegalStateException("Audio $what/$extra")
-                        }
-                        ready.resumeWithException(failure)
-                    }
-                    true
-                }
-                current.prepareAsync()
-            }
-            val tail = timeline.unmarkedTrackTail(current.duration)
-            if (tail != null && !nextSectionUsesAudio(audio)) waitForTrackEndAt = tail
-            prepared = true
-            try { current.addOnRoutingChangedListener(routed, null) } catch (_: RuntimeException) { }
-            equalizer.apply(current, tone)
-            current.setOnErrorListener { failed, _, _ ->
-                if (failed === player) onFailure()
-                true
-            }
-            seekPlayer()
-        } catch (failure: Exception) {
-            if (current === player) closePlayer()
-            throw failure
-        }
-    }
-
     fun setPlaying(playing: Boolean, speed: Float) {
         wantsPlayback = playing
         tempo = speed
-        buffered?.let { if (prepared) it.play(playing, speed); return }
-        remote?.let { it.setPlaying(playing, speed); return }
-        val current = player ?: return
         if (!prepared) return
-        if (playing && !seeking) resumePlayer()
-        else if (!playing && current.isPlaying) current.pause()
-    }
-
-    private fun resumePlayer() {
-        val current = player ?: return
-        try {
-            if (!current.isPlaying || current.playbackParams.speed != tempo) {
-                current.playbackParams = PlaybackParams().allowDefaults().setSpeed(tempo)
-                current.start()
-            }
-        } catch (_: IllegalStateException) {
-            onFailure()
-        }
+        buffered?.play(playing, speed)
+        remote?.setPlaying(playing, speed)
     }
 
     private fun seekPlayer() {
         buffered?.let { it.seek(startMs); it.play(wantsPlayback, tempo); return }
-        remote?.let { it.seek(startMs, clock.mediaEnd(index), wantsPlayback, tempo); return }
-        val current = player ?: return
-        ended = false
-        if (current.currentPosition == startMs && !seeking) {
-            if (wantsPlayback) resumePlayer()
-        } else {
-            if (current.isPlaying) current.pause()
-            seeking = true
-            current.seekTo(startMs.toLong(), MediaPlayer.SEEK_CLOSEST)
-        }
+        remote?.seek(startMs, clock.mediaEnd(index), wantsPlayback, tempo)
     }
 
     fun timeForAnchor(anchor: String): Int? {
@@ -784,6 +697,7 @@ internal class Narration(
 
     /** Returns true when the new chapter time needs another media source. */
     fun seek(elapsedMs: Int): Boolean {
+        levels.forget()
         val point = clock.point(elapsedMs)
         val oldAudio = audio
         timeline.seek(point.index)
@@ -800,11 +714,9 @@ internal class Narration(
     }
 
     fun tick(): Boolean {
-        if (!prepared || seeking) return false
-        // MediaPlayer's timestamp is an anchor in the past, while currentPosition follows its media clock.
-        val position = buffered?.position ?: remote?.currentPosition ?: player?.currentPosition ?: return false
-        val completed = buffered?.ended ?: remote?.ended ?: ended
-        ended = false
+        if (!prepared) return false
+        val position = buffered?.position ?: remote?.currentPosition ?: return false
+        val completed = buffered?.ended ?: remote?.ended ?: false
         val waitAt = if (remote != null && remote?.keepTail != true) null else waitForTrackEndAt
         when (timeline.advance(position, completed, waitAt)) {
             CueAdvance.FINISHED -> {
@@ -838,18 +750,10 @@ internal class Narration(
         buffered = null
         remote?.close()
         remote = null
-        val current = player
-        player = null
         equalizer.close()
-        if (current != null) {
-            try { current.removeOnRoutingChangedListener(routed) } catch (_: RuntimeException) { }
-        }
-        current?.release()
         highlightPositionMs = 0
-        ended = false
         waitForTrackEndAt = null
         prepared = false
-        seeking = false
     }
 
     fun close() {

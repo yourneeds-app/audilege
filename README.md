@@ -1,5 +1,7 @@
 # Audilege
 
+Version 0.4.77 · Open Audiobook equalizer in the player to adjust volume leveling. Gentle preserves emphasis, Balanced softens large volume changes, and Night mode offers the strongest correction. Off is the default. The app remembers your choice separately from the tone preset and applies it to streams, downloads and AirPlay. You can switch while listening without restarting the chapter or modifying the audio files.
+
 Version 0.4.76 · Choose from eight accent options in Settings → Appearance. Lavender identifies read-along editions, blue audiobooks, mint e-books and apricot podcasts. Mixed shelves align titles while keeping each cover’s proportions. Up Next shows the position of each title. Tap the number to reorder or remove it, or press and hold to drag. In landscape the player puts artwork beside the controls.
 
 Version 0.4.75 · The yearly statistics calendar now shows one month per row. Tap a day to see its date and activity time. The sync indicator stays in the toolbar while the statistics refresh.

@@ -1,0 +1,12 @@
+<resources>
+    <string name="eq_level_title">Lautstärkeausgleich</string>
+    <string name="eq_level_gentle">Sanft</string>
+    <string name="eq_level_balanced">Ausgewogen</string>
+    <string name="eq_level_night">Nachtmodus</string>
+    <string name="eq_level_off_detail">Die Lautstärkeunterschiede bleiben erhalten.</string>
+    <string name="eq_level_gentle_detail">Gleicht kleine Schwankungen aus und erhält die Betonung.</string>
+    <string name="eq_level_balanced_detail">Hebt leise Stimmen an und dämpft laute Stellen.</string>
+    <string name="eq_level_night_detail">Verringert die Unterschiede am stärksten, damit du leiser hören kannst.</string>
+    <string name="eq_tone_title">Klangprofil</string>
+    <string name="eq_tone_neutral">Neutral</string>
+</resources>

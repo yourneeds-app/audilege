@@ -5,23 +5,15 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.C
-import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
-import androidx.media3.common.audio.ChannelMixingAudioProcessor
-import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.FileDataSource
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.source.ClippingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.io.File
@@ -32,6 +24,7 @@ import java.nio.ByteOrder
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class AirPlayTrack(
     private val context: Context,
+    private val levels: LevelSession,
     private val generation: Long,
     private val uri: Uri,
     private val factory: DataSource.Factory,
@@ -91,28 +84,7 @@ internal class AirPlayTrack(
         val processor = SenderProcessor(generation, timing, AirPlaySender::write).also { it.tone = tone }
         clock = timing
         tap = processor
-        val renderer = object : DefaultRenderersFactory(context) {
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
-                val mix = ChannelMixingAudioProcessor().apply {
-                    putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1))
-                    putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2))
-                    for (channels in 3..6) putChannelMixingMatrix(ChannelMixingMatrix.createForConstantPower(channels, 2))
-                }
-                val chain = object : DefaultAudioSink.DefaultAudioProcessorChain(mix) {
-                    // The sender must receive PCM after Media3 has applied the selected playback speed.
-                    override fun getAudioProcessors(): Array<AudioProcessor> = super.getAudioProcessors() + processor
-                }
-                val sink = DefaultAudioSink.Builder(context)
-                    .setAudioProcessorChain(chain).setEnableFloatOutput(false).setEnableAudioTrackPlaybackParams(false).build()
-                // An encoded passthrough track would bypass the PCM processor.
-                return object : ForwardingAudioSink(sink) {
-                    override fun supportsFormat(format: Format): Boolean =
-                        format.sampleMimeType == MimeTypes.AUDIO_RAW && super.supportsFormat(format)
-                    override fun getFormatSupport(format: Format): Int =
-                        if (format.sampleMimeType == MimeTypes.AUDIO_RAW) super.getFormatSupport(format) else AudioSink.SINK_FORMAT_UNSUPPORTED
-                }
-            }
-        }
+        val renderer = NarrationRenderers(context, levels, processor)
         val player = ExoPlayer.Builder(context, renderer).setWakeMode(C.WAKE_MODE_NETWORK).build()
         decoder = player
         player.volume = 0f
@@ -172,7 +144,7 @@ internal class AirPlayTrack(
     }
 
     companion object {
-        fun online(context: Context, generation: Long, stream: AudioStream, refresh: () -> AudioStream, onFailure: () -> Unit): AirPlayTrack {
+        fun online(context: Context, levels: LevelSession, generation: Long, stream: AudioStream, refresh: () -> AudioStream, onFailure: () -> Unit): AirPlayTrack {
             var current = stream
             val factory = DataSource.Factory {
                 OrbitAudioDataSource(current) {
@@ -181,11 +153,11 @@ internal class AirPlayTrack(
                     renewed
                 }
             }
-            return AirPlayTrack(context, generation, Uri.parse(stream.url.toString()), factory, null, onFailure)
+            return AirPlayTrack(context, levels, generation, Uri.parse(stream.url.toString()), factory, null, onFailure)
         }
 
-        fun local(context: Context, generation: Long, file: File, onFailure: () -> Unit) =
-            AirPlayTrack(context, generation, Uri.fromFile(file), FileDataSource.Factory(), file, onFailure)
+        fun local(context: Context, levels: LevelSession, generation: Long, file: File, onFailure: () -> Unit) =
+            AirPlayTrack(context, levels, generation, Uri.fromFile(file), FileDataSource.Factory(), file, onFailure)
     }
 }
 

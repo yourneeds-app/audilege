@@ -15,29 +15,72 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 private data class TonePreset(val tone: AudiobookTone, val label: Int, val description: Int)
 
 private val voicePresets = listOf(
-    TonePreset(AudiobookTone.Off, R.string.audio_off, R.string.eq_original),
+    TonePreset(AudiobookTone.Off, R.string.eq_tone_neutral, R.string.eq_original),
     TonePreset(AudiobookTone.Clear, R.string.eq_clear, R.string.eq_clear_detail),
     TonePreset(AudiobookTone.Warm, R.string.eq_warm, R.string.eq_warm_detail),
     TonePreset(AudiobookTone.Gentle, R.string.eq_gentle, R.string.eq_gentle_detail),
 )
 
+private val LevelMode.label get() = when (this) {
+    LevelMode.Off -> R.string.audio_off
+    LevelMode.Gentle -> R.string.eq_level_gentle
+    LevelMode.Balanced -> R.string.eq_level_balanced
+    LevelMode.Night -> R.string.eq_level_night
+}
+
+private val LevelMode.detail get() = when (this) {
+    LevelMode.Off -> R.string.eq_level_off_detail
+    LevelMode.Gentle -> R.string.eq_level_gentle_detail
+    LevelMode.Balanced -> R.string.eq_level_balanced_detail
+    LevelMode.Night -> R.string.eq_level_night_detail
+}
+
 @Composable
 internal fun AudiobookEqualizerSetting(prefs: SharedPreferences) {
     val tone = watchPreference(prefs, setOf(AudiobookTone.KEY)) { AudiobookTone.read(prefs) }
+    val level = watchPreference(prefs, setOf(LevelMode.KEY)) { LevelMode.read(prefs) }
     val current = voicePresets.firstOrNull { it.tone == tone }?.label ?: R.string.eq_custom
     var show by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { show = true }) {
-        Text(stringResource(R.string.eq_title) + " · " + stringResource(current))
+        Column {
+            Text(stringResource(R.string.eq_title) + " · " + stringResource(current))
+            Text(stringResource(R.string.eq_level_title) + " · " + stringResource(level.label),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
     if (show) AudiobookEqualizerDialog(prefs) { show = false }
+}
+
+@Composable
+private fun LevelSelector(prefs: SharedPreferences) {
+    val level = watchPreference(prefs, setOf(LevelMode.KEY)) { LevelMode.read(prefs) }
+    val labels = LevelMode.entries.map { stringResource(it.label) }
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    val measurer = rememberTextMeasurer()
+    val widest = remember(labels, style, measurer) {
+        labels.maxOf { measurer.measure(it, style, softWrap = false).size.width }
+    }
+    Text(stringResource(R.string.eq_level_title), Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleSmall)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        val cell = with(LocalDensity.current) { widest.toDp() + 8.dp }
+        val columns = if (maxWidth >= cell * 2 + 6.dp) 2 else 1
+        SelectionStrip(labels, level.ordinal, columns = columns) { LevelMode.entries[it].save(prefs) }
+    }
+    Text(stringResource(level.detail), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -52,6 +95,10 @@ internal fun AudiobookEqualizerDialog(prefs: SharedPreferences, dismiss: () -> U
         text = {
             AppVolumeFeedback()
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                LevelSelector(prefs)
+                HorizontalDivider(Modifier.padding(vertical = 14.dp))
+                Text(stringResource(R.string.eq_tone_title), Modifier.padding(bottom = 6.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleSmall)
                 if (AudilegePlayback.localEqualizerUnavailable) {
                     Text(stringResource(R.string.eq_unavailable),
                         Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },

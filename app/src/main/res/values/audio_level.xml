@@ -1,0 +1,12 @@
+<resources>
+    <string name="eq_level_title">Volume leveling</string>
+    <string name="eq_level_gentle">Gentle</string>
+    <string name="eq_level_balanced">Balanced</string>
+    <string name="eq_level_night">Night mode</string>
+    <string name="eq_level_off_detail">Keeps the original volume differences.</string>
+    <string name="eq_level_gentle_detail">Smooths out small changes while keeping the natural emphasis.</string>
+    <string name="eq_level_balanced_detail">Lifts quiet voices and softens loud passages.</string>
+    <string name="eq_level_night_detail">Reduces volume differences the most so you can listen at a lower volume.</string>
+    <string name="eq_tone_title">Tone preset</string>
+    <string name="eq_tone_neutral">Neutral</string>
+</resources>

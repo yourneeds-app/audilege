@@ -22,6 +22,7 @@ internal object AudilegePlayback {
     private var chapterSearch: Job? = null
     private var retryStep: Int? = null
     private var narration: Narration? = null
+    private var levels = LevelSession()
     private var streamingBuffer: StreamingBuffer? = null
     private var fillBuffer: Job? = null
 
@@ -326,6 +327,7 @@ internal object AudilegePlayback {
         val publication = opened.publication
         fillBuffer?.cancel()
         if (streamingBuffer?.book !== publication) releaseBuffer()
+        if (userJump) levels.forget()
         val scan = listenMode
         job = scope.launch {
             try {
@@ -356,7 +358,7 @@ internal object AudilegePlayback {
                 val saved = prefs?.getInt("$key.cue.$index", 0) ?: 0
                 val fallback = if (resumeSaved && anchor == null && cfi == null) saved else 0
                 val engine = Narration(ctx, marks, marked ?: fallback, ::sampleClock,
-                    ::onFailure, remoteGeneration, nextSectionUsesAudio = { audio ->
+                    ::onFailure, levels, remoteGeneration, nextSectionUsesAudio = { audio ->
                         withContext(Dispatchers.IO) {
                             try { publication.nextSectionUsesAudio(index, audio) }
                             catch (cancel: CancellationException) { throw cancel }
@@ -420,7 +422,7 @@ internal object AudilegePlayback {
                         }
                         if (now - lastPersist >= 10_000) checkpoint()
                         val buffer = streamingBuffer
-                        if (buffer != null && now >= nextFill && fillBuffer?.isActive != true && !loading) {
+                        if (buffer != null && publication.audioStream != null && now >= nextFill && fillBuffer?.isActive != true && !loading) {
                             nextFill = now + 5_000
                             val cue = engine.index
                             val position = buffer.position
@@ -473,21 +475,22 @@ internal object AudilegePlayback {
                 engine.setPlaying(playing, speed)
                 val source = opened.publication.audioStream
                 val path = engine.audio
-                if (source != null) {
-                    suspend fun openStream() {
-                        val stream = withContext(Dispatchers.IO) { source(path) }
-                        engine.attach(stream) { source(path) }
-                    }
-                    if (outputId == null) {
-                        val buffer = streamingBuffer ?: StreamingBuffer(ctx, opened.publication).also { streamingBuffer = it }
-                        retryStreamOpen {
-                            // Bound initial preparation only. A playing book keeps its tunnel buffer.
-                            if (withTimeoutOrNull(20_000L) { engine.attach(buffer); true } != true) {
-                                buffer.reset()
-                                throw java.io.IOException("Stream preparation timed out")
-                            }
+                val local = if (outputId == null) {
+                    streamingBuffer ?: StreamingBuffer(ctx, opened.publication, levels).also { streamingBuffer = it }
+                } else null
+                if (source != null && local != null) {
+                    retryStreamOpen {
+                        // Bound initial preparation only. A playing book keeps its tunnel buffer.
+                        if (withTimeoutOrNull(20_000L) { engine.attach(local); true } != true) {
+                            local.reset()
+                            throw java.io.IOException("Stream preparation timed out")
                         }
-                    } else openStream()
+                    }
+                } else if (source != null) {
+                    val stream = withContext(Dispatchers.IO) { source(path) }
+                    engine.attachRemote(stream) { source(path) }
+                } else if (local != null && local.reuseDownload(path)) {
+                    engine.attach(local)
                 } else {
                     val part = File.createTempFile("audilege-audio-", ".part", ctx.cacheDir)
                     var retained = false
@@ -496,8 +499,8 @@ internal object AudilegePlayback {
                             val input = opened.publication.open(path) ?: error("Missing audio file")
                             input.use { from -> part.outputStream().use { to -> from.copyTo(to) } }
                         }
-                        engine.attach(part)
-                        retained = engine.retainsAudioFile
+                        if (local != null) engine.attach(local, part) else engine.attachRemote(part)
+                        retained = true
                     } finally { if (!retained) part.delete() }
                 }
                 engine.setPlaying(playing, speed)
@@ -839,6 +842,7 @@ internal object AudilegePlayback {
         narration = null
         val wasRouted = outputId != null || connectingOutput != null || switchingToPhone
         releaseBuffer()
+        levels = LevelSession()
         ++routeRevision
         routeJob?.cancel()
         routeJob = null
