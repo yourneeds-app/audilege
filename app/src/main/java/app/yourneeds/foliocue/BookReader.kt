@@ -66,7 +66,7 @@ internal fun BookReader(
     activity: MainActivity, file: File, book: Publication, initialMode: Mode?,
     accent: Accent, online: OnlineBook?, serverProgress: JSONObject?,
     covers: CoverStore, ownerScope: kotlinx.coroutines.CoroutineScope, resumeSession: Boolean = false, pauseOnOpen: Boolean = false,
-    openReadAlong: (() -> Unit)? = null, openMeasurement: ReaderMeasurement? = null, startChapter: Int? = null, onFinishedReading: () -> Unit,
+    openReadAlong: (() -> Unit)? = null, openMeasurement: ReaderMeasurement? = null, startTarget: ReaderTarget? = null, onFinishedReading: () -> Unit,
     backLabel: Int = R.string.back, close: (Mode, ShelfTab?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -96,7 +96,7 @@ internal fun BookReader(
             canRestoreLocalAudio(selected, stored("passage"), stored("audioServer") ?: previousBaseline, prefs.getInt("$bookKey.elapsed.$chapter", -1))
     }
     val initialPlace = remember {
-        if (startChapter != null) return@remember ReadingPlace(startChapter.coerceIn(book.spine.indices), null, null)
+        if (startTarget != null) return@remember ReadingPlace(startTarget.chapter.coerceIn(book.spine.indices), null, null)
         if (AudilegePlayback.activeBook?.file == file && (resumeSession ||
                 AudilegePlayback.outputId != null || AudilegePlayback.connectingOutput != null)) {
             return@remember ReadingPlace(AudilegePlayback.chapter, null, AudilegePlayback.anchor)
@@ -167,7 +167,9 @@ internal fun BookReader(
     var view by remember { mutableStateOf<ReaderPage?>(null) }
     var pages by remember(displayed) { mutableStateOf(0 to 1) }
     val audioError = attached && playback.failed
-    var chosenAudioStart by remember { mutableStateOf(startChapter?.let { Location(it.coerceIn(book.spine.indices), elapsedMs = 0) }) }
+    var chosenAudioStart by remember {
+        mutableStateOf(startTarget?.let { Location(it.chapter.coerceIn(book.spine.indices), elapsedMs = it.audioMs ?: 0) })
+    }
     var listenJump by remember(book, mode) { mutableStateOf<ListenJump?>(null) }
     var audioRetry by remember { mutableIntStateOf(0) }
     var readingInteraction by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }

@@ -89,13 +89,14 @@ internal fun keyOf(value: String): String = MessageDigest.getInstance("SHA-256")
 internal data class OpenBook(
     val file: File, val publication: Publication, val mode: Mode? = null, val online: OnlineBook? = null,
     val serverProgress: org.json.JSONObject? = null, val resumeSession: Boolean = false,
-    val measurement: ReaderMeasurement? = null, val startChapter: Int? = null, val pauseOnOpen: Boolean = false,
+    val measurement: ReaderMeasurement? = null, val startTarget: ReaderTarget? = null, val pauseOnOpen: Boolean = false,
 )
 internal data class BookDetail(
     val entry: CatalogEntry, val onlineBook: OnlineBook?, val localFile: File, val publication: Publication?,
     val companion: CatalogEntry? = null,
     val preferLocal: Boolean = false, val coverKey: String = localFile.absolutePath, val coverLoader: (() -> InputStream?)? = null,
     val shelfMode: Mode? = null,
+    val notesOnly: Boolean = false,
 )
 private data class TitleRequest(val entry: CatalogEntry, val resume: Mode?, val shelf: Mode?)
 private data class ShelfReturn(val tab: ShelfTab, val category: String, val status: ShelfStatus, val query: String,
@@ -233,7 +234,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         is Catalog -> entry.coverUrl?.let(catalog::cover)
         else -> null
     }
-    fun openDetail(detail: BookDetail, mode: Mode, local: Boolean, refreshProgress: Boolean = !local, startChapter: Int? = null, pauseOnOpen: Boolean = false) {
+    fun openDetail(detail: BookDetail, mode: Mode, local: Boolean, refreshProgress: Boolean = !local, startTarget: ReaderTarget? = null, pauseOnOpen: Boolean = false) {
         val run = if (busy) null else ReaderMeasurement.begin(context, mode, detail.entry.title, if (local) "EPUB" else "Server")
         perform(R.string.book_error) {
             opened = withContext(Dispatchers.IO) {
@@ -246,7 +247,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 val publication = if (local) Publication(detail.localFile, title) else detail.publication ?: error("Publication")
                 run?.mark("publication")
                 OpenBook(detail.localFile, publication, mode, online,
-                    if (refreshProgress) runCatching { online?.progress() }.getOrNull() else null, measurement = run, startChapter = startChapter, pauseOnOpen = pauseOnOpen)
+                    if (refreshProgress) runCatching { online?.progress() }.getOrNull() else null, measurement = run, startTarget = startTarget, pauseOnOpen = pauseOnOpen)
             }
         }
     }
@@ -254,28 +255,38 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
         val run = if (busy) null else ReaderMeasurement.begin(context, resumeIn, entry.title, if (orbit != null) "Server" else "EPUB")
         perform(R.string.stream_error, TitleRequest(entry, resumeIn, shelfMode)) {
             val detail = withContext(Dispatchers.IO) {
-                val orbit = catalog as? OrbitCatalog
-                val initial = orbit?.details(entry.url, if (resumeIn == Mode.Listen || resumeIn == Mode.Read) entry.editionFileId else null)
-                val alternate = if (resumeIn == Mode.Follow && initial?.audioOnly == true) {
-                    initial.readAlongBookId?.let { orbit?.companionEntry(it) }
-                } else null
-                val source = alternate ?: entry
-                val online = orbit?.let {
-                    OnlineBook(it, if (alternate == null) requireNotNull(initial) else it.details(source.url))
+                try {
+                    val orbit = catalog as? OrbitCatalog
+                    val initial = orbit?.details(entry.url, if (resumeIn == Mode.Listen || resumeIn == Mode.Read) entry.editionFileId else null)
+                    val alternate = if (resumeIn == Mode.Follow && initial?.audioOnly == true) {
+                        initial.readAlongBookId?.let { orbit?.companionEntry(it) }
+                    } else null
+                    val source = alternate ?: entry
+                    val online = orbit?.let {
+                        OnlineBook(it, if (alternate == null) requireNotNull(initial) else it.details(source.url))
+                    }
+                    val file = File(folder, keyOf(online?.let { "${source.url}#${it.detail.fileId}" } ?: source.url.toString()) + ".epub")
+                    if (online != null) {
+                        OfflineBooks.associate(readerPrefs,file,online.detail)
+                        OfflineBooks.rememberPodcast(readerPrefs,file,source)
+                        EpisodeNoteCache.save(file, online.catalog.statisticsIdentity, online.detail.episodeNotes ?: source.episodeNotes)
+                    }
+                    val companion = source.companionId?.let { id ->
+                        history.asSequence().flatMap { it.page.entries.asSequence() }
+                            .firstOrNull { it.url.path.substringAfterLast('/').toLongOrNull()==id }
+                            ?: runCatching { orbit?.companionEntry(id) }.getOrNull()
+                    }
+                    BookDetail(source,online,file,online?.let { it.catalog.publication(it.detail,source.title,file) }
+                        ?: file.takeIf(File::isFile)?.let { Publication(it, source.title) }, companion = companion,
+                        coverKey = coverKey(source), coverLoader = { cover(source) }, shelfMode = shelfMode)
+                } catch (failure: Exception) {
+                    if (resumeIn != null) throw failure
+                    val file = cachedEpisodeFile(folder, entry, failure) ?: throw failure
+                    val local = file.takeIf(File::isFile)?.let { Publication(it, entry.title) }
+                    BookDetail(entry, local?.let { OfflineBooks.online(readerPrefs, file, orbit) }, file, local,
+                        preferLocal = local != null, coverKey = coverKey(entry), coverLoader = { cover(entry) },
+                        shelfMode = shelfMode, notesOnly = local == null)
                 }
-                val file = File(folder, keyOf(online?.let { "${source.url}#${it.detail.fileId}" } ?: source.url.toString()) + ".epub")
-                if (online != null) {
-                    OfflineBooks.associate(readerPrefs,file,online.detail)
-                    OfflineBooks.rememberPodcast(readerPrefs,file,source)
-                }
-                val companion = source.companionId?.let { id ->
-                    history.asSequence().flatMap { it.page.entries.asSequence() }
-                        .firstOrNull { it.url.path.substringAfterLast('/').toLongOrNull()==id }
-                        ?: runCatching { orbit?.companionEntry(id) }.getOrNull()
-                }
-                BookDetail(source,online,file,online?.let { it.catalog.publication(it.detail,source.title,file) }
-                    ?: file.takeIf(File::isFile)?.let { Publication(it, source.title) }, companion = companion,
-                    coverKey = coverKey(source), coverLoader = { cover(source) }, shelfMode = shelfMode)
             }
             details = detail
             if (detail.publication != null) run?.mark("publication")
@@ -399,6 +410,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                     completeAccountShelf(profile.catalog, client::page).also {
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         snapshot.saveCatalog(it)
+                        EpisodeNoteCache.refreshDownloads(folder, client.statisticsIdentity, it.entries)
                     }
                 } else client.page(profile.catalog)
             }
@@ -481,7 +493,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
             }
             key(book.file) { BookReader(activity,book.file,book.publication,book.mode,accent,book.online,book.serverProgress,covers,scope,
                 openReadAlong = openReadAlong,
-                openMeasurement = book.measurement, startChapter = book.startChapter,
+                openMeasurement = book.measurement, startTarget = book.startTarget,
                 onFinishedReading = { leaveBookForShelf(ShelfTab.Home) },
                 resumeSession = book.resumeSession, pauseOnOpen = book.pauseOnOpen, backLabel = if (details != null && !settings && !statistics && !form)
                     R.string.reader_back else R.string.back) { mode, target ->
@@ -679,6 +691,10 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                 DetailScreen(d,covers,readerPrefs,busy,problem,storageRevision,
                     close = { details = null; problem = null },
                     openCompanion = { showDetails(it) },
+                    retryEpisode = { showDetails(d.entry, shelfMode = d.shelfMode) },
+                    openEpisodeTime = { target ->
+                        openDetail(d, Mode.Listen, d.preferLocal || d.onlineBook == null, startTarget = target)
+                    },
                     browseAuthor = { author ->
                         // Older cached shelves and some feeds only supply the creator inside the EPUB.
                         if (d.entry.author.isBlank()) history = history.map { screen ->
@@ -692,11 +708,11 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                     browseNarrator = { browseFacet(narrator = it) },
                     toggleFinished = toggleFinished,
                     enqueue = d.entry.url.path.substringAfterLast('/').toLongOrNull()
-                        ?.takeIf { orbit?.supportsSharedQueue == true }
+                        ?.takeIf { !d.notesOnly && orbit?.supportsSharedQueue == true }
                         ?.let { id -> { updateQueue("queue",id) } },
                     open = { mode,offline,start,resuming ->
                         if (mode == Mode.Follow && d.onlineBook?.detail?.readAlongBookId != null) showDetails(d.entry, mode)
-                        else openDetail(d,mode,offline, startChapter = start, pauseOnOpen = resuming)
+                        else openDetail(d,mode,offline, startTarget = start?.let { ReaderTarget(it) }, pauseOnOpen = resuming)
                     },
                     download = {
                         perform(R.string.book_error) {
@@ -706,6 +722,8 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                     online.catalog.download(online.detail,d.localFile)
                                     OfflineBooks.associate(readerPrefs,d.localFile,online.detail)
                                     OfflineBooks.rememberPodcast(readerPrefs,d.localFile,d.entry)
+                                    EpisodeNoteCache.save(d.localFile, online.catalog.statisticsIdentity,
+                                        online.detail.episodeNotes ?: d.entry.episodeNotes)
                                     d.publication
                                 } else {
                                     requireNotNull(catalog).download(d.entry.url,d.localFile)
@@ -723,6 +741,7 @@ private fun FolioCue(activity: MainActivity, playerRequest: Int) {
                                 check(d.localFile.delete() || !d.localFile.exists())
                                 ChapterIndex.remove(d.localFile)
                                 episodeGuideFile(d.localFile).delete()
+                                EpisodeNoteCache.file(d.localFile).delete()
                             }
                             if (d.preferLocal) details = null else if (d.onlineBook == null) details = d.copy(publication = null)
                             storageRevision++

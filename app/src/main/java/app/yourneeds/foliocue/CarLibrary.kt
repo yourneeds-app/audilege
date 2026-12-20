@@ -99,6 +99,7 @@ internal class CarLibrary(private val context: Context) {
         val online = OnlineBook(api,detail)
         OfflineBooks.associate(reader,file,detail)
         OfflineBooks.rememberPodcast(reader,file,entry)
+        EpisodeNoteCache.save(file, api.statisticsIdentity, detail.episodeNotes ?: entry.episodeNotes)
         val streams = context.getSharedPreferences("reading-shelf.$profileId.${api.statisticsIdentity}",Context.MODE_PRIVATE)
         rememberStream(streams,file,online,entry.title,entry.author,pub.spine.size,entry.primaryFileId)
         return OpenBook(file,pub,Mode.Listen,online,online.progress())

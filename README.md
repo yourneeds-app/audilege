@@ -1,5 +1,7 @@
 # Audilege
 
+Version 0.4.78 · Open a podcast episode to see the feed description under **About this episode**. Audilege shows any AI summary supplied by your server separately. Tap a web link to open it or an underlined timestamp to play from that point. The app updates notes for existing downloads when it refreshes the catalog, without downloading audio again or changing your listening position.
+
 Version 0.4.77 · Open Audiobook equalizer in the player to adjust volume leveling. Gentle preserves emphasis, Balanced softens large volume changes, and Night mode offers the strongest correction. Off is the default. The app remembers your choice separately from the tone preset and applies it to streams, downloads and AirPlay. You can switch while listening without restarting the chapter or modifying the audio files.
 
 Version 0.4.76 · Choose from eight accent options in Settings → Appearance. Lavender identifies read-along editions, blue audiobooks, mint e-books and apricot podcasts. Mixed shelves align titles while keeping each cover’s proportions. Up Next shows the position of each title. Tap the number to reorder or remove it, or press and hold to drag. In landscape the player puts artwork beside the controls.
@@ -24,6 +26,8 @@ Home shows your most recent title with its cover, progress and last reading or l
 
 - In **Read** mode, the arrows, a horizontal swipe or a tap near either edge turn one screen-sized page. Tap the chapter and page number to open the contents. **Aa** lets you switch to scrolling.
 - When your Audilege Server library contains podcast episodes, open **Podcasts** in the library or drawer. Select a show to see its episodes with the most recent first.
+- Open **Downloads** to read saved episode descriptions offline. The app keeps the latest description and optional summary with the downloaded edition, even if the episode drops out of the feed. A catalog refresh updates these notes when your server supplies them. The original audio stays untouched. Removing the download also removes its offline notes. Timestamps at the start of a line become links when the episode supplies chapter durations and the timestamp falls inside the recording.
+- If the server is temporarily unreachable when you open episode details, Audilege uses the downloaded copy when available. For an episode still listed in your library without a local download, the app can show a saved description. Choose **Retry** to connect again for playback.
 
 - Open **Categories → Discover** to browse all titles, or select an available media category. Use **Sort** to change the order. Server and profile selection is at the bottom of the drawer, above Settings.
 - The yearly statistics include a daily activity calendar. Short words without individual timestamps are highlighted alongside a timed word in the same marked sentence when the EPUB provides word spans.

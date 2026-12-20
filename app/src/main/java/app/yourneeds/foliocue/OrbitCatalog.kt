@@ -21,6 +21,7 @@ internal data class OrbitBook(
     val hasAudiobookCover: Boolean? = null, val podcast: Boolean = false, val coverRevision: String = "",
     val title: String = "", val category: String = "", val readAlongBookId: Long? = null, val primaryFileId: Long? = null,
     val podcastCover: PodcastCover? = null, val hasPodcastGuide: Boolean = false,
+    val episodeNotes: EpisodeNotes? = null,
 ) {
     val audioOnly get() = category == "audio" || category == "podcast" || podcast
 }
@@ -252,6 +253,7 @@ internal class OrbitCatalog(
             coverRevision = book.optString("coverRevision"),
             podcastCover = book.podcastCover(),
             hasPodcastGuide = book.optJSONObject("podcast")?.optBoolean("guide") == true,
+            episodeNotes = book.episodeNotes(),
             narrator = book.optJSONObject("metadata")?.optString("narrator").orEmpty(),
             played = book.optBoolean("played"),
             series = book.optJSONObject("metadata")?.optString("series").orEmpty(),
@@ -391,7 +393,8 @@ internal class OrbitCatalog(
             book.optString("title"), book.optString("category"),
             book.optLong("readAlongBookId").takeIf { it > 0 },
             files.objects().firstOrNull { it.optString("role") == "primary" }?.optLong("id")?.takeIf { it > 0 },
-            book.podcastCover(), hasPodcastGuide = book.optJSONObject("podcast")?.optBoolean("guide") == true)
+            book.podcastCover(), hasPodcastGuide = book.optJSONObject("podcast")?.optBoolean("guide") == true,
+            episodeNotes = book.episodeNotes())
     }
 
     fun publication(book: OrbitBook, title: String, storageFile: File? = null): Publication = Publication(

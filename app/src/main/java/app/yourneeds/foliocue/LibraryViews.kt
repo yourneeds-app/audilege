@@ -343,6 +343,7 @@ private fun DetailAction(
 internal fun DetailScreen(
     book: BookDetail, covers: CoverStore, prefs: SharedPreferences, busy: Boolean, problem: Int?, storageRevision: Int,
     close: () -> Unit, openCompanion: (CatalogEntry) -> Unit, browseAuthor: (String) -> Unit,
+    openEpisodeTime: (ReaderTarget) -> Unit, retryEpisode: () -> Unit,
     browseSeries: (String) -> Unit, browseNarrator: (String) -> Unit, enqueue: (() -> Unit)?,
     toggleFinished: (() -> Unit)?, open: (Mode, Boolean, Int?, Boolean) -> Unit, download: () -> Unit, remove: () -> Unit,
 ) {
@@ -351,7 +352,8 @@ internal fun DetailScreen(
     val publication = book.publication
     val title = book.entry.title.ifBlank { publication?.title.orEmpty() }
     val author = book.entry.author.ifBlank { online?.detail?.author.orEmpty() }.ifBlank { publication?.author.orEmpty() }
-    val rawDescription = online?.detail?.description.orEmpty().ifBlank { publication?.description.orEmpty() }
+    val podcast = book.entry.category == "podcast"
+    val rawDescription = if (podcast) "" else online?.detail?.description.orEmpty().ifBlank { publication?.description.orEmpty() }
     val description = remember(rawDescription) { Html.fromHtml(rawDescription, Html.FROM_HTML_MODE_COMPACT).toString().trim() }
     val offline = remember(book.localFile, storageRevision) { book.localFile.isFile }
     val key = keyOf(book.localFile.absolutePath)
@@ -362,7 +364,6 @@ internal fun DetailScreen(
     val started = prefs.contains("$key.mode") || prefs.contains("$key.chapter")
     val sectionIndex = prefs.getInt("$key.chapter",0)
     val hasAudio = publication?.spine?.any { it.overlay.isNotBlank() } == true
-    val podcast = book.entry.category == "podcast"
     val audioOnly = book.entry.category == "audio" || podcast || publication?.audioOnly == true
     val series = book.entry.series.ifBlank { online?.detail?.series.orEmpty() }
     var choice by remember(book, started) { mutableStateOf(when {
@@ -384,7 +385,7 @@ internal fun DetailScreen(
     }
     CoverTheme(covers, coverKey, coverSources) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-            FolioBar(stringResource(R.string.book_info), back = close, backEnabled = !busy)
+            FolioBar(stringResource(if (podcast) R.string.episode_info else R.string.book_info), back = close, backEnabled = !busy)
             Column(Modifier.weight(1f).align(Alignment.CenterHorizontally)
                 .widthIn(max = AudilegeLayout.contentWidth).fillMaxWidth()
                 .verticalScroll(rememberScrollState()).padding(AudilegeLayout.pageInset),
@@ -497,7 +498,12 @@ internal fun DetailScreen(
                 }
                 val chooseSection = publication != null && naturalEnd && publication.spine.size > 1
                 val canFollow = publication != null && audioOnly && online?.detail?.readAlongBookId != null
-                val canDownload = book.entry.url.scheme != "file"
+                val canDownload = book.entry.url.scheme != "file" && !book.notesOnly
+                if (book.notesOnly) {
+                    Text(stringResource(R.string.episode_cached_offline),
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    OutlinedButton(onClick = retryEpisode, enabled = !busy) { Text(stringResource(R.string.retry)) }
+                }
                 if (chooseSection || canFollow || enqueue != null || toggleFinished != null || offline || canDownload) {
                     Surface(Modifier.fillMaxWidth(), shape = AudilegeLayout.cardShape, color = colors.surfaceContainer) {
                         Column(Modifier.padding(vertical = 4.dp)) {
@@ -542,7 +548,9 @@ internal fun DetailScreen(
                         }
                     }
                 }
-                if (description.isNotBlank()) {
+                if (podcast) {
+                    EpisodeNotesSection(book, offline, busy, openEpisodeTime)
+                } else if (description.isNotBlank()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.about_book), Modifier.semantics { heading() },
                             style = MaterialTheme.typography.titleMedium)

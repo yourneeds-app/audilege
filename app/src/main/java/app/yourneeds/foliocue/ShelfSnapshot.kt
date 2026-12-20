@@ -74,6 +74,7 @@ internal class ShelfSnapshot(private val folder: File, private val identity: Str
             .put("companion", row.companionId).put("mode", row.resumeMode?.name).put("chapter", row.resumeChapter).put("remaining",row.remainingSeconds)
             .put("updated", row.updated).put("coverRevision", row.coverRevision).put("guide", row.hasPodcastGuide)
             .put("subscription", row.podcastCover?.subscriptionId).put("artRevision", row.podcastCover?.revision)
+            .put("notes", row.episodeNotes?.json())
     }))
 
     private fun entries(record: JSONObject): List<CatalogEntry> {
@@ -90,7 +91,7 @@ internal class ShelfSnapshot(private val folder: File, private val identity: Str
                 resumeMode = Mode.entries.find { it.name == b.optString("mode") }, resumeChapter = number("chapter")?.toInt(), remainingSeconds = number("remaining"),
                 updated = number("updated"), coverRevision = b.optString("coverRevision"),
                 podcastCover = number("subscription")?.let { PodcastCover(it, b.opt("artRevision") as? String) },
-                hasPodcastGuide = b.optBoolean("guide"))
+                hasPodcastGuide = b.optBoolean("guide"), episodeNotes = EpisodeNotes.decode(b.optJSONObject("notes")))
         }
     }
 

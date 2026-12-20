@@ -51,8 +51,11 @@ internal class PodcastDownloadJob : JobService() {
                         val fileId = episode.editionFileId ?: return@forEach
                         val bookId = episode.url.path.substringAfterLast('/').toLong()
                         val key = "$profileId:${episode.showKey}"
-                        if (received.getLong(key, -1L) == fileId) return@forEach
                         val destination = File(folder, keyOf("${episode.url}#$fileId") + ".epub")
+                        if (received.getLong(key, -1L) == fileId) {
+                            EpisodeNoteCache.save(destination, catalog.statisticsIdentity, episode.episodeNotes)
+                            return@forEach
+                        }
                         if (!destination.exists()) {
                             try {
                                 catalog.downloadPodcast(fileId, destination, network, bookId.takeIf { episode.hasPodcastGuide }, ::checkTransfer)
@@ -67,6 +70,7 @@ internal class PodcastDownloadJob : JobService() {
                             OfflineBooks.rememberPodcast(reader, destination, episode)
                             display.edit().putLong(REVISION, System.currentTimeMillis()).apply()
                         }
+                        EpisodeNoteCache.save(destination, catalog.statisticsIdentity, episode.episodeNotes)
                         received.edit().putLong(key, fileId).apply()
                     }
                 }

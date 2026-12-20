@@ -266,7 +266,7 @@ internal object AudilegePlayback {
         }
         sync = bridge
         setListenEligible(book.mode == Mode.Listen)
-        activeBook = book.copy(mode = Mode.Listen, resumeSession = true, startChapter = null)
+        activeBook = book.copy(mode = Mode.Listen, resumeSession = true, startTarget = null)
         journal = prefs?.let { PlaybackJournal(it, book.file, book.online) }
         speed = journal?.rate ?: 1f
         if (!playWhenReady) {
