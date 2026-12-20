@@ -6,6 +6,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -14,6 +16,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,6 +79,18 @@ internal fun EpisodeNotesSection(book: BookDetail, offline: Boolean, busy: Boole
                 }
             }
         }
-        if (text.isNotBlank()) Text(annotated, style = MaterialTheme.typography.bodyLarge)
+        if (text.isNotBlank()) {
+            // Expanded touch targets would make the next line of plain text seek to a nearby
+            // timestamp. Keep native link semantics and restrict hit testing to the text itself.
+            val configuration = LocalViewConfiguration.current
+            val inlineLinks = remember(configuration) {
+                object : ViewConfiguration by configuration {
+                    override val minimumTouchTargetSize = DpSize.Zero
+                }
+            }
+            CompositionLocalProvider(LocalViewConfiguration provides inlineLinks) {
+                Text(annotated, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
     }
 }
